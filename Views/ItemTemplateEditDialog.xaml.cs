@@ -20,11 +20,16 @@ public partial class ItemTemplateEditDialog : Window
     private readonly List<Action<ItemTemplate>> _readFields = new();
     private readonly Dictionary<string, StackPanel> _sections = new();
     private readonly Dictionary<string, RadioButton> _tabs = new();
+    private readonly ItemIconSpec? _baseIconSpec;
+    private int _iconVersion;
+    private TextBox[]? _primBoxes, _secBoxes;
+    private (int R, int G, int B) _seedC1, _seedC2;
     internal ItemTemplate? Saved { get; private set; }
 
     internal ItemTemplateEditDialog(ItemTemplate template, bool isNew = false)
     {
         _original = template.Copy();
+        _baseIconSpec = ItemIconSpec.FromTemplate(_original);
         InitializeComponent();
         TemplateName.Text = template.Name;
         BaseItem.Text = "Captured item: " + template.ItemName;
@@ -35,6 +40,9 @@ public partial class ItemTemplateEditDialog : Window
             BtnSaveNew.Visibility = Visibility.Collapsed;
         }
         BuildFields();
+        var tCol = ForgeViewerView.GetTypeColor(Base.ItemToUser(_original.Values.Preview()).EquipmentType);
+        LiveIconSlot.BorderBrush = new SolidColorBrush(Color.FromArgb(70, tCol.R, tCol.G, tCol.B));
+        UpdateLiveIconPreview();
         foreach (string name in _sections.Keys)
         {
             var tab = new RadioButton
@@ -57,6 +65,28 @@ public partial class ItemTemplateEditDialog : Window
         foreach (var pair in _sections)
             pair.Value.Visibility = pair.Key == name ? Visibility.Visible : Visibility.Collapsed;
         EditorScroll.ScrollToTop();
+    }
+
+    private void UpdateLiveIconPreview()
+    {
+        if (LiveIconSlot == null || LiveIconImg == null) return;
+        if (_baseIconSpec is not { IsValid: true })
+        {
+            LiveIconSlot.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_primBoxes == null || _secBoxes == null) return;
+        int.TryParse(_primBoxes[0].Text, out int r1);
+        int.TryParse(_primBoxes[1].Text, out int g1);
+        int.TryParse(_primBoxes[2].Text, out int b1);
+        int.TryParse(_secBoxes[0].Text, out int r2);
+        int.TryParse(_secBoxes[1].Text, out int g2);
+        int.TryParse(_secBoxes[2].Text, out int b2);
+        bool edited = (r1, g1, b1) != _seedC1 || (r2, g2, b2) != _seedC2;
+        var spec = _baseIconSpec.WithEditedColors(edited, r1, g1, b1, r2, g2, b2);
+        int ver = ++_iconVersion;
+        LiveIconSlot.Tag = ver;
+        ItemCard.BindIconAsync(spec, LiveIconSlot, LiveIconImg, LiveIconShimmer, ver);
     }
 
     private Panel Section(string name, string help, bool stacked = false)
@@ -269,11 +299,15 @@ public partial class ItemTemplateEditDialog : Window
         block.Children.Add(grid);
         parent.Children.Add(block);
 
+        if (primary) { _primBoxes = boxes; _seedC1 = seed; }
+        else { _secBoxes = boxes; _seedC2 = seed; }
+
         // Tolerant parsing — the preview updates on every keystroke.
         void UpdatePreview()
         {
             byte C(TextBox b) => (byte)Math.Clamp(int.TryParse(b.Text, out int n) ? n : 0, 0, 255);
             preview.Background = new SolidColorBrush(Color.FromRgb(C(boxes[0]), C(boxes[1]), C(boxes[2])));
+            UpdateLiveIconPreview();
         }
         foreach (var box in boxes) box.TextChanged += (_, _) => UpdatePreview();
         UpdatePreview();

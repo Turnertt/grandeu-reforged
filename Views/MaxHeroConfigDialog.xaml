@@ -48,28 +48,28 @@
                         <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,8">
                             <TextBlock Text="Health" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/hero_health.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="hero_health" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtHeroHealth" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="0" Grid.Column="1" Margin="8,0,0,8">
                             <TextBlock Text="Speed" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/hero_speed.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="hero_speed" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtHeroSpeed" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,8,8">
                             <TextBlock Text="Damage" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/hero_damage.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="hero_damage" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtHeroDamage" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="1" Margin="8,0,0,8">
                             <TextBlock Text="Casting" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/hero_casting.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="hero_casting" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtHeroCasting" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
@@ -98,28 +98,28 @@
                         <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,8">
                             <TextBlock Text="Health" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/tower_health.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="tower_health" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtTowerHealth" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="0" Grid.Column="1" Margin="8,0,0,8">
                             <TextBlock Text="Speed" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/tower_speed.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="tower_speed" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtTowerSpeed" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,8,0">
                             <TextBlock Text="Damage" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/tower_damage.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="tower_damage" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtTowerDamage" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="1" Margin="8,0,0,0">
                             <TextBlock Text="Range" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" Margin="0,0,0,4" />
                             <DockPanel>
-                                <Image Source="/Assets/Icons/tower_range.png" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                                <Image beh:GameIcon.Key="tower_range" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                                 <TextBox x:Name="TxtTowerRange" beh:NumericInput.Mode="Int" />
                             </DockPanel>
                         </StackPanel>

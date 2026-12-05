@@ -199,8 +199,8 @@ public partial class HeroViewerView : UserControl
         // ── Shell ──
         var card = new Border
         {
-            Width = 340,
-            Margin = new Thickness(5),
+            Width = 376,
+            Margin = new Thickness(6),
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
             BorderBrush = (Brush)FindResource("BorderBrush"),
@@ -210,28 +210,45 @@ public partial class HeroViewerView : UserControl
         var mainStack = new StackPanel();
         card.Child = new Grid { Children = { mainStack } };
 
-        // ── Header band — a slightly lighter strip so the name reads as a
-        //    title bar, with a class pill in the single accent colour. ──
+        // ── Header band — 80x80 hero portrait + name + class pill + level ──
         var headerBand = new Border
         {
             Background = (Brush)FindResource("SurfaceLighterBrush"),
-            Padding = new Thickness(14, 11, 14, 11),
+            BorderBrush = (Brush)FindResource("BorderBrush"),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(14, 12, 14, 12),
             CornerRadius = new CornerRadius(10, 10, 0, 0)
         };
-        var header = new StackPanel();
-        headerBand.Child = header;
+        var header = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+
+        var portrait = HeroPortraitSpec.FromLive(hero, native);
+        if (portrait is { IsValid: true })
+        {
+            var headerDock = new DockPanel { LastChildFill = true };
+            var accentColor = FindResource("AccentBrush") is SolidColorBrush ab ? ab.Color : Color.FromRgb(88, 101, 242);
+            var portSlot = ItemCard.CreateHeroPortraitSlot(portrait, accentColor, size: 80, cornerRadius: 12);
+            portSlot.VerticalAlignment = VerticalAlignment.Center;
+            portSlot.Margin = new Thickness(0, 0, 14, 0);
+            DockPanel.SetDock(portSlot, Dock.Left);
+            headerDock.Children.Add(portSlot);
+            headerDock.Children.Add(header);
+            headerBand.Child = headerDock;
+        }
+        else
+        {
+            headerBand.Child = header;
+        }
 
         header.Children.Add(new TextBlock
         {
             Text = heroName,
-            FontSize = 16,
+            FontSize = 17,
             FontWeight = FontWeights.SemiBold,
             Foreground = (Brush)FindResource("TextPrimaryBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
 
-        var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 7, 0, 0) };
-        // Class pill
+        var metaRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         metaRow.Children.Add(new Border
         {
             Background = (Brush)FindResource("AccentSubtleBrush"),
@@ -252,67 +269,78 @@ public partial class HeroViewerView : UserControl
         {
             Text = $"Lv {native.Level} / {native.MaxLevel}",
             Foreground = (Brush)FindResource("TextSecondaryBrush"),
-            FontSize = 11,
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(10, 0, 0, 0)
         });
         header.Children.Add(metaRow);
+
+        header.Children.Add(new TextBlock
+        {
+            Text = "Double-click to edit hero",
+            FontSize = 9.5,
+            Foreground = (Brush)FindResource("TextMutedBrush"),
+            Margin = new Thickness(0, 6, 0, 0)
+        });
         mainStack.Children.Add(headerBand);
 
-        // ── Stats ──
-        var body = new StackPanel { Margin = new Thickness(14, 12, 14, 4) };
-        mainStack.Children.Add(body);
-        body.Children.Add(SectionLabel("S T A T S"));
+        // ── Stats (rule-separated icon-over-number rows, consistent with Forge cards) ──
+        var statsBody = new StackPanel { Margin = new Thickness(14, 10, 14, 4) };
+        mainStack.Children.Add(statsBody);
 
-        // Row 1 — the four hero stats.
-        var heroRow = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4, Margin = new Thickness(0, 7, 0, 0) };
-        AddTile(heroRow, "/Assets/Icons/hero_health.png",  "Hero HP",  u.HeroHealth);
-        AddTile(heroRow, "/Assets/Icons/hero_speed.png",   "Hero Spd", u.HeroSpeed);
-        AddTile(heroRow, "/Assets/Icons/hero_damage.png",  "Hero Dmg", u.HeroDamage);
-        AddTile(heroRow, "/Assets/Icons/hero_casting.png", "Casting",  u.HeroCasting);
-        body.Children.Add(heroRow);
+        var (fallbackAb1, fallbackAb2) = Behaviors.GameIcon.HeroAbilityKeys(className);
+        string ab1Icon = !string.IsNullOrEmpty(portrait?.Ability1IconPath) ? portrait.Ability1IconPath : fallbackAb1;
+        string ab2Icon = !string.IsNullOrEmpty(portrait?.Ability2IconPath) ? portrait.Ability2IconPath : fallbackAb2;
 
-        // Row 2 — the two abilities, centered.
-        var abilityRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        AddTile(abilityRow, "/Assets/Icons/mana_icon.png", "Ability 1", u.HeroSkill1);
-        AddTile(abilityRow, "/Assets/Icons/mana_icon.png", "Ability 2", u.HeroSkill2);
-        body.Children.Add(abilityRow);
+        var heroRow = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
+        AddStatColumn(heroRow, "hero_health",  "HP",      u.HeroHealth,  fallbackKey: "hero_health");
+        AddStatColumn(heroRow, "hero_speed",   "Speed",   u.HeroSpeed,   fallbackKey: "hero_speed");
+        AddStatColumn(heroRow, "hero_damage",  "Damage",  u.HeroDamage,  fallbackKey: "hero_damage");
+        AddStatColumn(heroRow, "hero_casting", "Casting", u.HeroCasting, fallbackKey: "hero_casting");
+        statsBody.Children.Add(heroRow);
 
-        // Row 3 — the four tower stats.
+        // Middle row — the 2 class skills centered between Hero and Tower stats (matches in-game UI)
+        var skillRow = new System.Windows.Controls.Primitives.UniformGrid
+        {
+            Columns = 2,
+            Width = 174,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 2)
+        };
+        AddStatColumn(skillRow, ab1Icon, "Skill 1", u.HeroSkill1, fallbackKey: fallbackAb1);
+        AddStatColumn(skillRow, ab2Icon, "Skill 2", u.HeroSkill2, fallbackKey: fallbackAb2);
+        statsBody.Children.Add(skillRow);
+
+        statsBody.Children.Add(HairlineDivider());
+
         var towerRow = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
-        AddTile(towerRow, "/Assets/Icons/tower_health.png", "Tower HP",   u.TowerHealth);
-        AddTile(towerRow, "/Assets/Icons/tower_speed.png",  "Tower Rate", u.TowerSpeed);
-        AddTile(towerRow, "/Assets/Icons/tower_damage.png", "Tower Dmg",  u.TowerDamage);
-        AddTile(towerRow, "/Assets/Icons/tower_range.png",  "Tower AOE",  u.TowerRange);
-        body.Children.Add(towerRow);
+        AddStatColumn(towerRow, "tower_health", "Tower HP",   u.TowerHealth, fallbackKey: "tower_health");
+        AddStatColumn(towerRow, "tower_speed",  "Tower Rate", u.TowerSpeed,  fallbackKey: "tower_speed");
+        AddStatColumn(towerRow, "tower_damage", "Tower Dmg",  u.TowerDamage, fallbackKey: "tower_damage");
+        AddStatColumn(towerRow, "tower_range",  "Tower AOE",  u.TowerRange,  fallbackKey: "tower_range");
+        statsBody.Children.Add(towerRow);
 
-        // ── Equipment ──
+        // ── Equipment (DD1 in-game paper-doll slot layout) ──
         int heldHe = RdPtr(hero + f.Weapon);
         var equipment = ReadPtrArray(hero + f.Equipments);
-
-        var equipStack = new StackPanel { Margin = new Thickness(14, 10, 14, 12) };
-        equipStack.Children.Add(SectionLabel($"E Q U I P M E N T   ·   {equipment.Count}"));
-        equipStack.Children.Add(new Border { Height = 7 }); // spacer
-
+        var equipped = new List<EquippedSlot>(equipment.Count);
         foreach (int he in equipment)
         {
-            var row = TryBuildEquipRow(he, he == heldHe);
-            if (row != null) equipStack.Children.Add(row);
+            var slot = TryReadEquipSlot(he, he == heldHe);
+            if (slot != null) equipped.Add(slot);
         }
-        if (equipment.Count == 0)
-            equipStack.Children.Add(new TextBlock
-            {
-                Text = "Nothing equipped",
-                FontSize = 10.5,
-                FontStyle = FontStyles.Italic,
-                Foreground = (Brush)FindResource("TextMutedBrush")
-            });
+
+        var equipStack = new StackPanel { Margin = new Thickness(12, 8, 12, 12) };
+        equipStack.Children.Add(HairlineDivider(topMargin: 2, bottomMargin: 8));
+        equipStack.Children.Add(SectionLabel($"I N V E N T O R Y   ·   {equipped.Count}"));
+        equipStack.Children.Add(new Border { Height = 7 });
+
+        BuildPaperDoll(equipStack, equipped, className);
         mainStack.Children.Add(equipStack);
 
-        // ── Interactions: double-click the card (outside item rows)
-        //    opens the hero editor. No hover tint — the card's header band
-        //    already uses SurfaceLighter, so tinting the whole card to it
-        //    just made the card and its sub-cards blend together. ──
+        // ── Interactions: double-click the card (outside item slots)
+        //    opens the hero editor. ──
         card.Cursor = Cursors.Hand;
         card.MouseLeftButtonDown += (_, e2) =>
         {
@@ -322,108 +350,351 @@ public partial class HeroViewerView : UserControl
         return card;
     }
 
-    // Compact equipment mini-card — the Forge card's little sibling:
-    // a type-colored left strip, name + quality/level line, and up to
-    // three headline stat chips. Double-click opens the item editor.
-    private Border? TryBuildEquipRow(int he, bool held)
+    private sealed class EquippedSlot
+    {
+        public int Address;
+        public ItemUser User = new();
+        public string Name = "";
+        public ItemIconSpec? Icon;
+        public bool Held;
+    }
+
+    private EquippedSlot? TryReadEquipSlot(int he, bool held)
     {
         int addr = he + OFF_HE_ITEMNATIVE;
-        ItemUser u;
-        string name;
         try
         {
             int size = Marshal.SizeOf(typeof(ItemNative));
             var native = Base.Push<ItemNative>(Base.Instance.ReadMemory(addr, size));
-            u = Base.ItemToUser(native);
-            // Same name the Forge cards show (custom → rolled base name →
-            // archetype), not the archetype placeholder ("Boots Base").
-            name = DupeMemory.ItemNameOrEmpty(addr);
+            var u = Base.ItemToUser(native);
+            string name = DupeMemory.ItemNameOrEmpty(addr);
             if (name.Length == 0)
                 name = QualityDisplay.Name(u.Quality2) + " " + TypeLabel(u.EquipmentType);
+            return new EquippedSlot
+            {
+                Address = addr,
+                User = u,
+                Name = name,
+                Icon = ItemIconSpec.FromLive(addr, native),
+                Held = held
+            };
         }
         catch { return null; }
+    }
 
-        var content = new StackPanel { Margin = new Thickness(10, 7, 10, 8) };
+    // Arranges equipped gear like DD1's Inventory screen, showing only slots
+    // relevant to the hero's class (or any slot that actually holds an item):
+    //   Top strip : [ Hat ]       [ Mask ]
+    //   Row 0     : [ Weapon ]    [ Helmet ]   [ Bracers ]
+    //   Row 1     : [ Shield ]    [ Torso ]    [ Gloves ]
+    //   Row 2     : [ Familiar ]  [ Boots ]    [ Weapon 2 / Familiar 2 ]
+    private void BuildPaperDoll(Panel host, List<EquippedSlot> items, string className)
+    {
+        var remaining = new List<EquippedSlot>(items);
+        EquippedSlot? Take(Func<EquippedSlot, bool> pred)
+        {
+            int idx = remaining.FindIndex(x => pred(x));
+            if (idx < 0) return null;
+            var hit = remaining[idx];
+            remaining.RemoveAt(idx);
+            return hit;
+        }
 
-        // Row 1: quality dot + name (+ held marker) — right: level
-        var row1 = new DockPanel { LastChildFill = true };
-        var lvl = new TextBlock
-        {
-            Text = "Lv " + u.Level,
-            FontSize = 10,
-            Foreground = (Brush)FindResource("TextMutedBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0)
-        };
-        DockPanel.SetDock(lvl, Dock.Right);
-        row1.Children.Add(lvl);
+        bool HasClass(params string[] names) =>
+            names.Any(n => className.Contains(n, StringComparison.OrdinalIgnoreCase));
 
-        var nameLine = new StackPanel { Orientation = Orientation.Horizontal };
-        // Small quality dot — the one bit of meaningful per-item colour.
-        nameLine.Children.Add(new Border
+        bool usesShield      = HasClass("Squire", "Countess", "Guardian");
+        bool usesSecondWpn   = HasClass("Barbarian", "Jester", "Series EV", "EV");
+        bool isSummoner      = HasClass("Summoner");
+        bool usesWeapon      = !isSummoner;
+
+        var hat       = Take(x => x.User.EquipmentType == EquipmentType.Hat);
+        var mask      = Take(x => x.User.EquipmentType == EquipmentType.Mask);
+        var helmet    = Take(x => x.User.EquipmentType == EquipmentType.ArmorHelmet);
+        var torso     = Take(x => x.User.EquipmentType == EquipmentType.ArmorTorso);
+        var boots     = Take(x => x.User.EquipmentType == EquipmentType.ArmorBoots);
+        var bracers   = Take(x => x.User.EquipmentType == EquipmentType.ArmGuard);
+        var gloves    = Take(x => x.User.EquipmentType == EquipmentType.ArmorGloves);
+        var shield    = Take(x => x.User.EquipmentType == EquipmentType.Shield);
+        var weapon1   = Take(x => x.User.EquipmentType == EquipmentType.Weapon && x.Held)
+                     ?? Take(x => x.User.EquipmentType == EquipmentType.Weapon);
+        var familiar1 = Take(x => x.User.EquipmentType == EquipmentType.Familiar);
+        // Bottom-right secondary slot: 2nd weapon (Barbarian/EV/Jester), 2nd familiar (Summoner), or any overflow item.
+        var second    = Take(x => x.User.EquipmentType == EquipmentType.Weapon)
+                     ?? Take(x => x.User.EquipmentType == EquipmentType.Familiar)
+                     ?? (remaining.Count > 0 ? Take(_ => true) : null);
+
+        // Top accessory bar: Hat | Mask (compact horizontal tiles, like DD1's top row)
+        var accGrid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 5) };
+        accGrid.Children.Add(BuildAccessoryTile(hat, "HAT"));
+        accGrid.Children.Add(BuildAccessoryTile(mask, "MASK"));
+        host.Children.Add(accGrid);
+
+        // Main 3x3 paper-doll grid (empty slots irrelevant to this class stay blank)
+        UIElement SlotOrBlank(EquippedSlot? s, bool relevant, string label) =>
+            s != null ? BuildDollTile(s, label)
+            : relevant ? BuildEmptyDollTile(label)
+            : new Border { MinHeight = 94, Margin = new Thickness(2.5) };
+
+        string secondLabel = isSummoner ? "FAMILIAR 2" : "WEAPON 2";
+        bool showSecond = usesSecondWpn || isSummoner;
+
+        var doll = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 };
+        doll.Children.Add(SlotOrBlank(weapon1,   usesWeapon,  "WEAPON"));
+        doll.Children.Add(BuildDollTile(helmet,               "HELMET"));
+        doll.Children.Add(BuildDollTile(bracers,              "BRACERS"));
+        doll.Children.Add(SlotOrBlank(shield,    usesShield,  "SHIELD"));
+        doll.Children.Add(BuildDollTile(torso,                "TORSO"));
+        doll.Children.Add(BuildDollTile(gloves,               "GLOVES"));
+        doll.Children.Add(BuildDollTile(familiar1,            "FAMILIAR"));
+        doll.Children.Add(BuildDollTile(boots,                "BOOTS"));
+        doll.Children.Add(SlotOrBlank(second,    showSecond,  secondLabel));
+        host.Children.Add(doll);
+
+        // Overflow row only if a modded hero somehow carries >11 equipped items
+        if (remaining.Count > 0)
         {
-            Width = 8, Height = 8, CornerRadius = new CornerRadius(4),
-            Background = new SolidColorBrush(ForgeViewerView.GetAccentColor(u.Quality2)),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 7, 0),
-            ToolTip = QualityDisplay.Name(u.Quality2)
-        });
-        var nameText = new TextBlock
+            var overflow = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3, Margin = new Thickness(0, 4, 0, 0) };
+            foreach (var r in remaining)
+                overflow.Children.Add(BuildDollTile(r, TypeLabel(r.User.EquipmentType).ToUpperInvariant()));
+            host.Children.Add(overflow);
+        }
+    }
+
+    private Border BuildAccessoryTile(EquippedSlot? slot, string placeholder)
+    {
+        if (slot == null)
         {
-            FontSize = 11.5,
+            return new Border
+            {
+                Height = 42,
+                Margin = new Thickness(2.5, 0, 2.5, 0),
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.FromArgb(26, 0, 0, 0)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = placeholder,
+                    FontSize = 8.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = (Brush)FindResource("TextMutedBrush"),
+                    Opacity = 0.55,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
+
+        var qColor = ForgeViewerView.GetAccentColor(slot.User.Quality2);
+        var restBorder = new SolidColorBrush(Color.FromArgb(145, qColor.R, qColor.G, qColor.B));
+        var hoverBorder = new SolidColorBrush(qColor);
+
+        var dock = new DockPanel { LastChildFill = true, Margin = new Thickness(5, 4, 6, 4) };
+        if (slot.Icon is { IsValid: true })
+        {
+            var icon = ItemCard.CreateIconSlot(slot.Icon, qColor, size: 32, cornerRadius: 5);
+            icon.Margin = new Thickness(0, 0, 7, 0);
+            icon.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(icon, Dock.Left);
+            dock.Children.Add(icon);
+        }
+
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock
+        {
+            Text = slot.Name,
+            FontSize = 9.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = (Brush)FindResource("TextPrimaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = $"Lv {slot.User.Level}",
+            FontSize = 8.5,
+            Foreground = (Brush)FindResource("TextMutedBrush")
+        });
+        dock.Children.Add(text);
+
+        var tile = new Border
+        {
+            Height = 42,
+            Margin = new Thickness(2.5, 0, 2.5, 0),
+            CornerRadius = new CornerRadius(7),
+            Background = (Brush)FindResource("SurfaceLighterBrush"),
+            BorderBrush = restBorder,
+            BorderThickness = new Thickness(1.5),
+            Cursor = Cursors.Hand,
+            ToolTip = BuildSlotTooltip(slot),
+            Child = dock
         };
-        nameText.Inlines.Add(new System.Windows.Documents.Run(name));
-        if (held)
-            nameText.Inlines.Add(new System.Windows.Documents.Run("   IN HAND")
+        tile.MouseEnter += (_, _) => tile.BorderBrush = hoverBorder;
+        tile.MouseLeave += (_, _) => tile.BorderBrush = restBorder;
+        tile.MouseLeftButtonDown += (_, e2) =>
+        {
+            if (e2.ClickCount == 2) { OpenEditor(slot.Address, Base.Genus.Item, slot.Name); e2.Handled = true; }
+        };
+        return tile;
+    }
+
+    private Border BuildDollTile(EquippedSlot? slot, string placeholder)
+    {
+        if (slot == null) return BuildEmptyDollTile(placeholder);
+
+        var qColor = ForgeViewerView.GetAccentColor(slot.User.Quality2);
+        var restBorder = new SolidColorBrush(Color.FromArgb(145, qColor.R, qColor.G, qColor.B));
+        var hoverBorder = new SolidColorBrush(qColor);
+
+        var stack = new StackPanel
+        {
+            Margin = new Thickness(5, 6, 5, 5),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        if (slot.Icon is { IsValid: true })
+        {
+            var icon = ItemCard.CreateIconSlot(slot.Icon, qColor, size: 48, cornerRadius: 7);
+            icon.HorizontalAlignment = HorizontalAlignment.Center;
+            stack.Children.Add(icon);
+        }
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = slot.Name,
+            FontSize = 9.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextPrimaryBrush"),
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            LineHeight = 11.5,
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+            MaxHeight = 23,
+            Margin = new Thickness(0, 4, 0, 0)
+        });
+
+        var sub = new TextBlock
+        {
+            FontSize = 8.5,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        if (slot.Held)
+        {
+            sub.Inlines.Add(new System.Windows.Documents.Run("IN HAND · ")
             {
                 Foreground = (Brush)FindResource("AccentBrush"),
-                FontSize = 8.5,
                 FontWeight = FontWeights.Bold
             });
-        nameLine.Children.Add(nameText);
-        row1.Children.Add(nameLine);
-        content.Children.Add(row1);
-
-        // Row 2: quality · type, then up to 3 headline stat chips
-        var row2 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(15, 3, 0, 0) };
-        row2.Children.Add(new TextBlock
+        }
+        sub.Inlines.Add(new System.Windows.Documents.Run($"Lv {slot.User.Level}")
         {
-            Text = $"{QualityDisplay.Name(u.Quality2)} · {TypeLabel(u.EquipmentType)}",
-            FontSize = 9.5,
-            Foreground = (Brush)FindResource("TextSecondaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0)
+            Foreground = (Brush)FindResource("TextMutedBrush")
         });
-        foreach (var (icon, label, value) in HeadlineStats(u))
-            row2.Children.Add(MakeStatChip(icon, label, value));
-        content.Children.Add(row2);
+        stack.Children.Add(sub);
 
-        var card = new Border
+        var tile = new Border
         {
+            MinHeight = 94,
+            Margin = new Thickness(2.5),
+            CornerRadius = new CornerRadius(8),
             Background = (Brush)FindResource("SurfaceLighterBrush"),
-            BorderBrush = (Brush)FindResource("SurfaceLighterBrush"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
-            Margin = new Thickness(0, 0, 0, 6),
+            BorderBrush = restBorder,
+            BorderThickness = new Thickness(1.5),
             Cursor = Cursors.Hand,
-            ClipToBounds = true,
-            Child = content
+            ToolTip = BuildSlotTooltip(slot),
+            Child = stack
         };
-        card.MouseEnter += (_, _) => card.BorderBrush = (Brush)FindResource("AccentBrush");
-        card.MouseLeave += (_, _) => card.BorderBrush = (Brush)FindResource("SurfaceLighterBrush");
-        card.MouseLeftButtonDown += (_, e2) =>
+        tile.MouseEnter += (_, _) => tile.BorderBrush = hoverBorder;
+        tile.MouseLeave += (_, _) => tile.BorderBrush = restBorder;
+        tile.MouseLeftButtonDown += (_, e2) =>
         {
-            if (e2.ClickCount == 2)
-            {
-                OpenEditor(addr, Base.Genus.Item, name);
-                e2.Handled = true; // don't bubble into the hero card's handler
-            }
+            if (e2.ClickCount == 2) { OpenEditor(slot.Address, Base.Genus.Item, slot.Name); e2.Handled = true; }
         };
-        return card;
+        return tile;
+    }
+
+    private Border BuildEmptyDollTile(string placeholder) => new()
+    {
+        MinHeight = 94,
+        Margin = new Thickness(2.5),
+        CornerRadius = new CornerRadius(8),
+        Background = new SolidColorBrush(Color.FromArgb(string.IsNullOrEmpty(placeholder) ? (byte)12 : (byte)26, 0, 0, 0)),
+        BorderBrush = new SolidColorBrush(Color.FromArgb(string.IsNullOrEmpty(placeholder) ? (byte)25 : (byte)55, 255, 255, 255)),
+        BorderThickness = new Thickness(1),
+        Child = string.IsNullOrEmpty(placeholder) ? null : new TextBlock
+        {
+            Text = placeholder,
+            FontSize = 8.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextMutedBrush"),
+            Opacity = 0.5,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        }
+    };
+
+    private static string BuildSlotTooltip(EquippedSlot slot)
+    {
+        var u = slot.User;
+        var sb = new System.Text.StringBuilder();
+        sb.Append(slot.Name);
+        sb.Append($"\n{QualityDisplay.Name(u.Quality2)} {TypeLabel(u.EquipmentType)} · Lv {u.Level} / {u.MaxLevel}");
+        if (slot.Held) sb.Append(" (In Hand)");
+        foreach (var (_, label, value) in HeadlineStats(u))
+            sb.Append($"\n{label}: {value:N0}");
+        sb.Append("\n\nDouble-click to edit item");
+        return sb.ToString();
+    }
+
+    private Border HairlineDivider(double topMargin = 7, double bottomMargin = 7) => new()
+    {
+        Height = 1,
+        Background = (Brush)FindResource("BorderBrush"),
+        Opacity = 0.55,
+        Margin = new Thickness(0, topMargin, 0, bottomMargin)
+    };
+
+    // Forge-card style stat column: icon over bold tabular number over muted label.
+    private void AddStatColumn(Panel parent, string iconKey, string label, int value, string? fallbackKey = null)
+    {
+        var col = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(2, 0, 2, 2),
+            ToolTip = label + ": " + value.ToString("N0")
+        };
+        var img = new Image
+        {
+            Width = 20, Height = 20,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        Behaviors.GameIcon.BindImage(img, iconKey, fallbackKey);
+        col.Children.Add(img);
+
+        var num = new TextBlock
+        {
+            Text = ForgeViewerView.FormatStatValue(value),
+            FontSize = 11.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = (Brush)FindResource("TextPrimaryBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 3, 0, 0)
+        };
+        System.Windows.Documents.Typography.SetNumeralAlignment(num, FontNumeralAlignment.Tabular);
+        col.Children.Add(num);
+
+        col.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 8,
+            Foreground = (Brush)FindResource("TextMutedBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, -1, 0, 0)
+        });
+        parent.Children.Add(col);
     }
 
     // The "couple main stats" for an equipment mini-card, in priority
@@ -439,16 +710,16 @@ public partial class HeroViewerView : UserControl
         var primary = isDamageItem
             ? new (string, string, int)[]
             {
-                ("/Assets/Icons/weapon_damage.png",  "Attack",    u.Damage),
-                ("/Assets/Icons/weapon_ranged.png",  "Ranged",    u.RangedDamage),
-                ("/Assets/Icons/resist_generic.png", "Elemental", u.ElementalDamage?.Value ?? 0),
+                ("weapon_damage",  "Attack",    u.Damage),
+                ("weapon_ranged",  "Ranged",    u.RangedDamage),
+                ("resist_generic", "Elemental", u.ElementalDamage?.Value ?? 0),
             }
             : new (string, string, int)[]
             {
-                ("/Assets/Icons/resist_generic.png",   "Generic",   u.Generic?.Value   ?? 0),
-                ("/Assets/Icons/resist_poison.png",    "Poison",    u.Poison?.Value    ?? 0),
-                ("/Assets/Icons/resist_fire.png",      "Fire",      u.Fire?.Value      ?? 0),
-                ("/Assets/Icons/resist_lightning.png", "Lightning", u.Lightning?.Value ?? 0),
+                ("resist_generic",   "Generic",   u.Generic?.Value   ?? 0),
+                ("resist_poison",    "Poison",    u.Poison?.Value    ?? 0),
+                ("resist_fire",      "Fire",      u.Fire?.Value      ?? 0),
+                ("resist_lightning", "Lightning", u.Lightning?.Value ?? 0),
             };
         foreach (var p in primary)
         {
@@ -459,10 +730,10 @@ public partial class HeroViewerView : UserControl
         {
             var secondary = new (string, string, int)[]
             {
-                ("/Assets/Icons/hero_damage.png",  "Hero Dmg",  u.HeroDamage),
-                ("/Assets/Icons/tower_damage.png", "Tower Dmg", u.TowerDamage),
-                ("/Assets/Icons/hero_health.png",  "Hero HP",   u.HeroHealth),
-                ("/Assets/Icons/tower_health.png", "Tower HP",  u.TowerHealth),
+                ("hero_damage",  "Hero Dmg",  u.HeroDamage),
+                ("tower_damage", "Tower Dmg", u.TowerDamage),
+                ("hero_health",  "Hero HP",   u.HeroHealth),
+                ("tower_health", "Tower HP",  u.TowerHealth),
             };
             // biggest first
             Array.Sort(secondary, (a, b) => Math.Abs(b.Item3).CompareTo(Math.Abs(a.Item3)));
@@ -470,110 +741,6 @@ public partial class HeroViewerView : UserControl
                 if (s.Item3 != 0 && picks.Count < 3) picks.Add(s);
         }
         return picks;
-    }
-
-    // Frozen-bitmap cache: a full roster render builds hundreds of icon
-    // elements from the same ~12 PNGs; frozen BitmapImages are shareable
-    // across elements, so decode/init each path once per session. A failed
-    // load caches null so a bad path isn't retried per tile.
-    private static readonly Dictionary<string, System.Windows.Media.Imaging.BitmapImage?> _iconCache = new();
-
-    private static System.Windows.Media.Imaging.BitmapImage? GetIcon(string packPath)
-    {
-        if (_iconCache.TryGetValue(packPath, out var cached)) return cached;
-        System.Windows.Media.Imaging.BitmapImage? bmp = null;
-        try
-        {
-            var b = new System.Windows.Media.Imaging.BitmapImage();
-            b.BeginInit();
-            b.UriSource = new Uri("pack://application:,,," + packPath, UriKind.Absolute);
-            b.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            b.EndInit();
-            b.Freeze();
-            bmp = b;
-        }
-        catch { }
-        _iconCache[packPath] = bmp;
-        return bmp;
-    }
-
-    // Tiny inline icon+value chip (no border — the mini-card is the box).
-    private FrameworkElement MakeStatChip(string icon, string label, int value)
-    {
-        var chip = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 9, 0),
-            ToolTip = label + ": " + value.ToString("N0")
-        };
-        var bmp = GetIcon(icon);
-        if (bmp != null)
-        {
-            chip.Children.Add(new Image
-            {
-                Source = bmp,
-                Width = 11, Height = 11,
-                Margin = new Thickness(0, 0, 3, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Opacity = 0.85
-            });
-        }
-        chip.Children.Add(new TextBlock
-        {
-            Text = ForgeViewerView.FormatStatValue(value),
-            FontSize = 10,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)FindResource("TextSecondaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        return chip;
-    }
-
-    // Compact inset stat tile (same look as the Forge cards). Zero values
-    // are shown here (unlike forge items, a hero's 0 stat is meaningful).
-    private void AddTile(Panel parent, string icon, string label, int value)
-    {
-        var valRow = new StackPanel { Orientation = Orientation.Horizontal };
-        var tileBmp = GetIcon(icon);
-        if (tileBmp != null)
-        {
-            valRow.Children.Add(new Image
-            {
-                Source = tileBmp,
-                Width = 13, Height = 13,
-                Margin = new Thickness(0, 0, 4, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Opacity = 0.85
-            });
-        }
-        valRow.Children.Add(new TextBlock
-        {
-            Text = value.ToString("N0"),
-            FontSize = 11,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)FindResource("TextPrimaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center
-        });
-
-        var stack = new StackPanel();
-        stack.Children.Add(valRow);
-        stack.Children.Add(new TextBlock
-        {
-            Text = label,
-            FontSize = 8.5,
-            Foreground = (Brush)FindResource("TextMutedBrush")
-        });
-
-        parent.Children.Add(new Border
-        {
-            Background = (Brush)FindResource("SurfaceLighterBrush"),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(7, 5, 7, 5),
-            Margin = new Thickness(0, 0, 5, 5),
-            ToolTip = label + ": " + value.ToString("N0"),
-            Child = stack
-        });
     }
 
     // Spaced-caps muted section label (matches the rest of the app).

@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace Modinator.Views;
 
@@ -34,10 +33,10 @@ internal static class TemplateVisuals
         {
             var image = new Image
             {
-                Source = new BitmapImage(new Uri($"pack://application:,,,/GrandeuReforged;component/Assets/Icons/{file}.png")),
                 Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            Behaviors.GameIcon.BindImage(image, file);
             return image;
         }
         string glyph = label switch

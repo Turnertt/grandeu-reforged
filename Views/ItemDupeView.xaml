@@ -230,18 +230,26 @@
                                               VerticalScrollBarVisibility="Auto"
                                               Padding="18,18,14,12">
                                     <StackPanel>
-                                        <TextBlock x:Name="TxtSrcName"
-                                                   Style="{StaticResource ItemNameText}" />
-                                        <TextBlock x:Name="TxtSrcMeta"
-                                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                                   FontSize="12"
-                                                   Margin="0,7,0,0"
-                                                   TextWrapping="Wrap" />
-                                        <TextBlock x:Name="TxtSrcAddr"
-                                                   Foreground="{StaticResource TextMutedBrush}"
-                                                   FontFamily="Consolas"
-                                                   FontSize="11"
-                                                   Margin="0,6,0,0" />
+                                        <DockPanel LastChildFill="True">
+                                            <ContentControl x:Name="SrcIconHost"
+                                                            DockPanel.Dock="Left"
+                                                            VerticalAlignment="Top"
+                                                            Margin="0,0,14,0" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtSrcName"
+                                                           Style="{StaticResource ItemNameText}" />
+                                                <TextBlock x:Name="TxtSrcMeta"
+                                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                                           FontSize="12"
+                                                           Margin="0,7,0,0"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock x:Name="TxtSrcAddr"
+                                                           Foreground="{StaticResource TextMutedBrush}"
+                                                           FontFamily="Consolas"
+                                                           FontSize="11"
+                                                           Margin="0,6,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
                                         <StackPanel x:Name="SrcStats" Margin="0,14,0,0" />
                                     </StackPanel>
                                 </ScrollViewer>
@@ -361,18 +369,26 @@
                                               VerticalScrollBarVisibility="Auto"
                                               Padding="18,18,14,12">
                                     <StackPanel>
-                                        <TextBlock x:Name="TxtSacName"
-                                                   Style="{StaticResource ItemNameText}" />
-                                        <TextBlock x:Name="TxtSacMeta"
-                                                   Foreground="{StaticResource TextSecondaryBrush}"
-                                                   FontSize="12"
-                                                   Margin="0,7,0,0"
-                                                   TextWrapping="Wrap" />
-                                        <TextBlock x:Name="TxtSacAddr"
-                                                   Foreground="{StaticResource TextMutedBrush}"
-                                                   FontFamily="Consolas"
-                                                   FontSize="11"
-                                                   Margin="0,6,0,0" />
+                                        <DockPanel LastChildFill="True">
+                                            <ContentControl x:Name="SacIconHost"
+                                                            DockPanel.Dock="Left"
+                                                            VerticalAlignment="Top"
+                                                            Margin="0,0,14,0" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtSacName"
+                                                           Style="{StaticResource ItemNameText}" />
+                                                <TextBlock x:Name="TxtSacMeta"
+                                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                                           FontSize="12"
+                                                           Margin="0,7,0,0"
+                                                           TextWrapping="Wrap" />
+                                                <TextBlock x:Name="TxtSacAddr"
+                                                           Foreground="{StaticResource TextMutedBrush}"
+                                                           FontFamily="Consolas"
+                                                           FontSize="11"
+                                                           Margin="0,6,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
                                         <StackPanel x:Name="SacStats" Margin="0,14,0,0" />
                                     </StackPanel>
                                 </ScrollViewer>

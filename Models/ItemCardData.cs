@@ -25,6 +25,7 @@ internal class ItemCardData
     // equipment type and, for weapons, weapon type), 0 = neither.
     public int Match;
     public bool Recommended => Match > 0;
+    public ItemIconSpec? Icon;
 
     // One live item, read the way the Forge scan reads it. Throws when the
     // address no longer holds a readable item. Worker thread only.
@@ -42,6 +43,7 @@ internal class ItemCardData
             Description = ReadText(address, "Description"),
             ForgerName = ReadText(address, "ForgerName"),
             User = user,
+            Icon = ItemIconSpec.FromLive(address, native),
         };
     }
 

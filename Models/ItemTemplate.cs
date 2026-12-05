@@ -292,4 +292,142 @@ internal static class ItemTemplateLibrary
     }
 
     public static void Delete(ItemTemplate entry) => File.Delete(Path.Combine(Folder, entry.Id.ToString("N") + ".json"));
+
+    // ── Export / Import (strictly schema-verified) ───────────────
+
+    public const string PackFormat = "GrandeuReforged.ItemTemplatePack";
+    public const int PackSchemaVersion = 1;
+    private const long MaxSingleBytes = 1024 * 1024;
+    private const long MaxPackBytes = 10 * 1024 * 1024;
+    private const int MaxPackCount = 500;
+
+    private sealed class TemplatePack
+    {
+        public string Format { get; set; } = PackFormat;
+        public int SchemaVersion { get; set; } = PackSchemaVersion;
+        public DateTime ExportedUtc { get; set; } = DateTime.UtcNow;
+        public List<ItemTemplate> Templates { get; set; } = new();
+    }
+
+    public static void ExportSingle(ItemTemplate entry, string destPath)
+    {
+        entry.Validate();
+        string temp = destPath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(entry, Json));
+        File.Move(temp, destPath, overwrite: true);
+    }
+
+    public static void ExportPack(IEnumerable<ItemTemplate> entries, string destPath)
+    {
+        var list = new List<ItemTemplate>();
+        foreach (var e in entries)
+        {
+            e.Validate();
+            list.Add(e);
+        }
+        if (list.Count == 0) throw new InvalidOperationException("There are no templates to export.");
+        var pack = new TemplatePack
+        {
+            Format = PackFormat,
+            SchemaVersion = PackSchemaVersion,
+            ExportedUtc = DateTime.UtcNow,
+            Templates = list
+        };
+        string temp = destPath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(pack, Json));
+        File.Move(temp, destPath, overwrite: true);
+    }
+
+    // Strictly parses and schema-validates either a single ItemTemplate JSON
+    // or a GrandeuReforged.ItemTemplatePack JSON. Rejects arbitrary/malformed
+    // JSON before anything touches the library.
+    public static List<ItemTemplate> ParseImportFile(string path)
+    {
+        var fi = new FileInfo(path);
+        if (!fi.Exists) throw new FileNotFoundException("File not found.", path);
+        if (fi.Length == 0 || fi.Length > MaxPackBytes)
+            throw new InvalidDataException("File is empty or exceeds the 10 MB limit.");
+
+        string raw = File.ReadAllText(path);
+        using var doc = JsonDocument.Parse(raw, new JsonDocumentOptions { MaxDepth = 16 });
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Not a valid item template (expected a JSON object).");
+
+        // 1. Template pack format?
+        if (root.TryGetProperty("Format", out var fmtProp) && fmtProp.ValueKind == JsonValueKind.String)
+        {
+            string? fmt = fmtProp.GetString();
+            if (!string.Equals(fmt, PackFormat, StringComparison.Ordinal))
+                throw new InvalidDataException($"Unsupported template file format “{fmt}”.");
+            if (!root.TryGetProperty("SchemaVersion", out var pv) || pv.ValueKind != JsonValueKind.Number ||
+                !pv.TryGetInt32(out int pVer) || pVer != PackSchemaVersion)
+                throw new InvalidDataException("Unsupported template pack schema version.");
+            if (!root.TryGetProperty("Templates", out var arr) || arr.ValueKind != JsonValueKind.Array)
+                throw new InvalidDataException("Template pack is missing its Templates array.");
+            int count = arr.GetArrayLength();
+            if (count == 0 || count > MaxPackCount)
+                throw new InvalidDataException($"Template pack must contain between 1 and {MaxPackCount} templates.");
+
+            var list = new List<ItemTemplate>(count);
+            int idx = 0;
+            foreach (var elem in arr.EnumerateArray())
+            {
+                idx++;
+                try { list.Add(ParseAndValidateTemplate(elem)); }
+                catch (Exception ex) { throw new InvalidDataException($"Template #{idx} in pack is invalid: {ex.Message}", ex); }
+            }
+            return list;
+        }
+
+        // 2. Single template format
+        if (fi.Length > MaxSingleBytes)
+            throw new InvalidDataException("Single template file exceeds the 1 MB limit.");
+        return [ParseAndValidateTemplate(root)];
+    }
+
+    private static ItemTemplate ParseAndValidateTemplate(JsonElement elem)
+    {
+        if (elem.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Not a valid item template.");
+        if (!elem.TryGetProperty("SchemaVersion", out var sv) || sv.ValueKind != JsonValueKind.Number ||
+            !sv.TryGetInt32(out int schemaVer) || schemaVer != 1)
+            throw new InvalidDataException("Not a valid GrandeuReforged item template (missing or unsupported SchemaVersion).");
+        if (!elem.TryGetProperty("Values", out var vals) || vals.ValueKind != JsonValueKind.Object ||
+            !elem.TryGetProperty("References", out var refs) || refs.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException("Not a valid GrandeuReforged item template (missing Values or References).");
+
+        var entry = elem.Deserialize<ItemTemplate>(Json)
+            ?? throw new InvalidDataException("Template could not be deserialized.");
+        entry.Validate();
+        // Dry-run Apply onto a blank native struct to verify every typed scalar converts cleanly.
+        _ = entry.Values.Preview();
+        return entry;
+    }
+
+    // Imports one or more validated templates into the library. Assigns a fresh
+    // GUID if an imported ID already exists so existing templates are never overwritten.
+    public static List<ItemTemplate> ImportIntoLibrary(IEnumerable<ItemTemplate> incoming)
+    {
+        var existingIds = new HashSet<Guid>(Load(out _).Select(t => t.Id));
+        var saved = new List<ItemTemplate>();
+        foreach (var raw in incoming)
+        {
+            var copy = raw.Copy(newIdentity: existingIds.Contains(raw.Id));
+            while (!existingIds.Add(copy.Id)) copy.Id = Guid.NewGuid();
+            Save(copy);
+            saved.Add(copy);
+        }
+        return saved;
+    }
+
+    public static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new System.Text.StringBuilder(name.Length);
+        foreach (char c in name)
+            sb.Append(Array.IndexOf(invalid, c) >= 0 ? '_' : c);
+        string clean = sb.ToString().Trim().Trim('.');
+        return clean.Length == 0 ? "template" : (clean.Length > 80 ? clean[..80] : clean);
+    }
 }

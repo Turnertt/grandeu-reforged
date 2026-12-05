@@ -216,6 +216,7 @@ internal sealed class Base
 			string path = "";
 			try { using var p = Process.GetProcessById(pid); path = p.MainModule?.FileName ?? ""; } catch { }
 			if (path.Length == 0) path = ImagePathOf(pid); // MainModule can fail across bitness (ARM64 build)
+			if (path.Length > 0) Modinator.UpkIconStore.HintGameExePath(path);
 			var sb = new StringBuilder($"Game attached: DunDefGame pid {pid}");
 			if (path.Length == 0) sb.Append(" — exe path unavailable");
 			else

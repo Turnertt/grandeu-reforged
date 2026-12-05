@@ -3,7 +3,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:Modinator.Views">
 
-    <Grid Background="{StaticResource BackgroundBrush}">
+    <Grid Background="{StaticResource BackgroundBrush}"
+          AllowDrop="True"
+          DragEnter="OnDragEnter"
+          DragOver="OnDragOver"
+          DragLeave="OnDragLeave"
+          Drop="OnDrop">
         <Grid.RowDefinitions>
             <RowDefinition Height="2" />
             <RowDefinition Height="*" />
@@ -13,5 +18,39 @@
         <Border Grid.Row="0" Background="{StaticResource AccentBrush}" />
 
         <views:ItemBrowser x:Name="Browser" Grid.Row="1" />
+
+        <!-- Drag-and-drop overlay for importing .json templates / packs -->
+        <Border x:Name="DropOverlay"
+                Grid.Row="1"
+                Background="#CC1A1D24"
+                Visibility="Collapsed"
+                IsHitTestVisible="False">
+            <Border HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="36,24"
+                    CornerRadius="12"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource AccentBrush}"
+                    BorderThickness="2">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="&#xE896;"
+                               FontFamily="Segoe MDL2 Assets"
+                               FontSize="32"
+                               Foreground="{StaticResource AccentBrush}"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Drop template .json files to import"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               Margin="0,10,0,0"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Supports single templates and exported template packs"
+                               FontSize="11.5"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               Margin="0,4,0,0"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </Border>
     </Grid>
 </UserControl>

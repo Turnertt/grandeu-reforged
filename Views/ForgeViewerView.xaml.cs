@@ -464,6 +464,7 @@ public partial class ForgeViewerView : UserControl
                             cachedItems[i].Name = SafeReadName(addr, native, user);
                             cachedItems[i].Description = SafeReadUni(addr, "Description");
                             cachedItems[i].ForgerName = SafeReadUni(addr, "ForgerName");
+                            cachedItems[i].Icon = ItemIconSpec.FromLive(addr, native);
                             cachedItems[i].SearchText = BuildSearchHaystack(cachedItems[i], _folderNames);
                             break;
                         }
@@ -707,7 +708,8 @@ public partial class ForgeViewerView : UserControl
                     FolderID = native.FolderID,
                     EquipmentID1 = native.EquipmentID1,
                     EquipmentID2 = native.EquipmentID2,
-                    IsHero = en.HeroAddrs.Contains(address)
+                    IsHero = en.HeroAddrs.Contains(address),
+                    Icon = ItemIconSpec.FromLive(address, native)
                 };
                 cached.SearchText = BuildSearchHaystack(cached, folders);
                 items.Add(cached);

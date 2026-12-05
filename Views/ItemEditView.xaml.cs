@@ -24,6 +24,8 @@ public partial class ItemEditView : UserControl
     private bool _hasIdentity;
     private DupeSession _templateSourceSession;
     private CancellationTokenSource? _templateCapture;
+    private ItemIconSpec? _baseIconSpec;
+    private int _iconVersion;
 
     // Re-read the item and confirm it is still the one this screen loaded.
     // Returns false (and explains in the status pill) when it is not.
@@ -167,6 +169,32 @@ public partial class ItemEditView : UserControl
             TxtColor2G.Text = shown2.G.ToString();
             TxtColor2B.Text = shown2.B.ToString();
             _seedC2 = (shown2.R, shown2.G, shown2.B);
+
+            // Live 2D icon preview header
+            _baseIconSpec = ItemIconSpec.FromLive(Address, native);
+            string displayName = ItemNames.DisplayName(unchecked(Address - 0x38));
+            if (string.IsNullOrWhiteSpace(displayName)) displayName = DupeMemory.ItemName(Address);
+            TxtPreviewName.Text = Watermark.StripColorTags(string.IsNullOrWhiteSpace(displayName) ? (itemName ?? "") : displayName);
+            TxtPreviewMeta.Text = $"{ForgeViewerView.TypeLabel(user.EquipmentType)}  ·  {QualityDisplay.Name(user.Quality2)}  ·  Lv {user.Level:N0} / {user.MaxLevel:N0}";
+            var tCol = ForgeViewerView.GetTypeColor(user.EquipmentType);
+            LiveIconSlot.BorderBrush = new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromArgb(70, tCol.R, tCol.G, tCol.B));
+            ItemPreviewBar.Visibility = Visibility.Visible;
+            UpdateLiveIconPreview();
+
+            // Bind per-item custom weapon stat icons (e.g. Holy Scythe) & real elemental icon
+            string? archPath = _baseIconSpec?.ArchetypePath;
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgDamage,             archPath, 1,  "weapon_damage");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgRangedDamage,       archPath, 0,  "weapon_ranged");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgBlocking,           archPath, 8,  "weapon_blocking");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgKnockback,          archPath, 6,  "weapon_knockback");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgChargeSpeed,        archPath, 7,  "weapon_chargespeed");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgShotsPerSecond,     archPath, 3,  "weapon_shotspersec");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgNumProjectiles,     archPath, 9,  "weapon_projectiles");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgSpeedOfProjectiles, archPath, 10, "weapon_projspeed");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgClipAmmo,           archPath, 4,  "weapon_clipammo");
+            Behaviors.GameIcon.BindArchetypeStatImage(ImgReloadSpeed,        archPath, 5,  "weapon_reload");
+            Behaviors.GameIcon.BindImage(ImgElementalDamage, _baseIconSpec?.ElementalIconKey ?? "resist_generic");
 
             // Identity
             SetHint(TxtItemName, itemName ?? "");
@@ -576,11 +604,34 @@ public partial class ItemEditView : UserControl
     private void Color1_Changed(object sender, TextChangedEventArgs e)
     {
         UpdateColorPreview(TxtColor1R, TxtColor1G, TxtColor1B, Color1Preview);
+        UpdateLiveIconPreview();
     }
 
     private void Color2_Changed(object sender, TextChangedEventArgs e)
     {
         UpdateColorPreview(TxtColor2R, TxtColor2G, TxtColor2B, Color2Preview);
+        UpdateLiveIconPreview();
+    }
+
+    private void UpdateLiveIconPreview()
+    {
+        if (LiveIconSlot == null || LiveIconImg == null) return;
+        if (_baseIconSpec is not { IsValid: true })
+        {
+            LiveIconSlot.Visibility = Visibility.Collapsed;
+            return;
+        }
+        int.TryParse(TxtColor1R?.Text, out int r1);
+        int.TryParse(TxtColor1G?.Text, out int g1);
+        int.TryParse(TxtColor1B?.Text, out int b1);
+        int.TryParse(TxtColor2R?.Text, out int r2);
+        int.TryParse(TxtColor2G?.Text, out int g2);
+        int.TryParse(TxtColor2B?.Text, out int b2);
+        bool edited = (r1, g1, b1) != _seedC1 || (r2, g2, b2) != _seedC2;
+        var spec = _baseIconSpec.WithEditedColors(edited, r1, g1, b1, r2, g2, b2);
+        int ver = ++_iconVersion;
+        LiveIconSlot.Tag = ver;
+        ItemCard.BindIconAsync(spec, LiveIconSlot, LiveIconImg, LiveIconShimmer, ver);
     }
 
     private void UpdateColorPreview(TextBox rBox, TextBox gBox, TextBox bBox, Border preview)

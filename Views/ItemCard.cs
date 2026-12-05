@@ -3,6 +3,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using Modinator.Behaviors;
 
 namespace Modinator.Views;
 
@@ -62,8 +65,17 @@ internal static class ItemCard
 
     private const string SelectionMarkerTag = "SelectionMarker";
 
-    private static readonly Dictionary<string, ImageBrush?> StatIconBrushes = new();
     private static readonly SolidColorBrush SelectedCardBrush = Frozen(Color.FromArgb(30, 88, 101, 242));
+    private static readonly SolidColorBrush IconSlotBgBrush = Frozen(Color.FromArgb(44, 0, 0, 0));
+    private static readonly SolidColorBrush IconShimmerBrush = Frozen(Color.FromArgb(36, 255, 255, 255));
+
+    // Bounded LRU cache of frozen 2D item icon BitmapSources (worker-created,
+    // UI-thread-safe). Keeps scrolling and filter switches instant while
+    // bounding x86 memory use.
+    private static readonly object IconCacheGate = new();
+    private static readonly Dictionary<string, BitmapSource?> IconCache = new(StringComparer.Ordinal);
+    private static readonly LinkedList<string> IconCacheLru = new();
+    private const int MaxCachedBitmaps = 192;
 
     private static readonly DependencyProperty IsSelectedProperty = DependencyProperty.RegisterAttached(
         "IsSelected", typeof(bool), typeof(ItemCard), new PropertyMetadata(false));
@@ -195,6 +207,7 @@ internal static class ItemCard
             Source = "Templates",
             Saved = t.ModifiedUtc ?? t.CreatedUtc,
             Payload = t,
+            Icon = ItemIconSpec.FromTemplate(t),
         };
         d.Footer = (renamed ? t.DisplayName + "  ·  " : "") +
                    (t.ModifiedUtc != null ? "edited " : "saved ") + d.Saved.Value.ToLocalTime().ToString("g");
@@ -316,6 +329,15 @@ internal static class ItemCard
         }
         body.Children.Add(top);
 
+        // ── 2D item icon preview (from DD1's Startup_INT.upk + UI_EquipmentIcon shader) ──
+        if (d.Icon is { IsValid: true } iconSpec)
+        {
+            var iconSlot = CreateIconSlot(iconSpec, tColor, size: 66, cornerRadius: 10);
+            iconSlot.HorizontalAlignment = HorizontalAlignment.Center;
+            iconSlot.Margin = new Thickness(0, 7, 0, 0);
+            body.Children.Add(iconSlot);
+        }
+
         // ── Name, centered. Custom names can carry <color> runs too. ──
         var name = new TextBlock
         {
@@ -380,52 +402,53 @@ internal static class ItemCard
         // ── Stat rows ──
         // Weapons AND familiars (pets) carry damage; everything else shows
         // the four resistances.
+        string? archPath = d.Icon?.ArchetypePath;
         bool isDamageItem = u.EquipmentType == EquipmentType.Weapon
                          || u.EquipmentType == EquipmentType.Familiar;
         if (isDamageItem)
         {
-            AddIconRow(body, new (string?, string, int)[]
+            AddIconRow(body, new (string?, string, int, int)[]
             {
-                ("/Assets/Icons/weapon_damage.png",  "Attack",    u.Damage),
-                ("/Assets/Icons/weapon_ranged.png",  "Ranged",    u.RangedDamage),
-                ("/Assets/Icons/resist_generic.png", "Elemental", u.ElementalDamage?.Value ?? 0),
-            }, round: true, plus: false, iconSize: 28, fontSize: 13);
+                ("weapon_damage",  "Attack",    u.Damage, 1),
+                ("weapon_ranged",  "Ranged",    u.RangedDamage, 0),
+                (d.Icon?.ElementalIconKey ?? "resist_generic", "Elemental", u.ElementalDamage?.Value ?? 0, -1),
+            }, round: true, plus: false, iconSize: 28, fontSize: 13, archPath: archPath);
         }
         else
         {
-            AddIconRow(body, new (string?, string, int)[]
+            AddIconRow(body, new (string?, string, int, int)[]
             {
-                ("/Assets/Icons/resist_generic.png",   "Generic",   u.Generic?.Value   ?? 0),
-                ("/Assets/Icons/resist_poison.png",    "Poison",    u.Poison?.Value    ?? 0),
-                ("/Assets/Icons/resist_fire.png",      "Fire",      u.Fire?.Value      ?? 0),
-                ("/Assets/Icons/resist_lightning.png", "Lightning", u.Lightning?.Value ?? 0),
+                ("resist_generic",   "Generic",   u.Generic?.Value   ?? 0, -1),
+                ("resist_poison",    "Poison",    u.Poison?.Value    ?? 0, -1),
+                ("resist_fire",      "Fire",      u.Fire?.Value      ?? 0, -1),
+                ("resist_lightning", "Lightning", u.Lightning?.Value ?? 0, -1),
             }, round: true, plus: false, iconSize: 28, fontSize: 13);
         }
-        AddIconRow(body, new (string?, string, int)[]
+        AddIconRow(body, new (string?, string, int, int)[]
         {
-            ("/Assets/Icons/hero_health.png",  "Health",  u.HeroHealth),
-            ("/Assets/Icons/hero_speed.png",   "Speed",   u.HeroSpeed),
-            ("/Assets/Icons/hero_damage.png",  "Damage",  u.HeroDamage),
-            ("/Assets/Icons/hero_casting.png", "Casting", u.HeroCasting),
+            ("hero_health",  "Health",  u.HeroHealth, -1),
+            ("hero_speed",   "Speed",   u.HeroSpeed, -1),
+            ("hero_damage",  "Damage",  u.HeroDamage, -1),
+            ("hero_casting", "Casting", u.HeroCasting, -1),
         }, round: false, plus: true, iconSize: 22, fontSize: 12);
-        AddIconRow(body, new (string?, string, int)[]
+        AddIconRow(body, new (string?, string, int, int)[]
         {
-            ("/Assets/Icons/tower_health.png", "Health", u.TowerHealth),
-            ("/Assets/Icons/tower_speed.png",  "Speed",  u.TowerSpeed),
-            ("/Assets/Icons/tower_damage.png", "Damage", u.TowerDamage),
-            ("/Assets/Icons/tower_range.png",  "Range",  u.TowerRange),
+            ("tower_health", "Health", u.TowerHealth, -1),
+            ("tower_speed",  "Speed",  u.TowerSpeed, -1),
+            ("tower_damage", "Damage", u.TowerDamage, -1),
+            ("tower_range",  "Range",  u.TowerRange, -1),
         }, round: false, plus: true, iconSize: 22, fontSize: 12);
-        AddIconRow(body, new (string?, string, int)[]
+        AddIconRow(body, new (string?, string, int, int)[]
         {
-            ("/Assets/Icons/weapon_knockback.png",   "Knockback",   u.Knockback),
-            ("/Assets/Icons/weapon_projectiles.png", "Projectiles", u.NumberOfProjectiles),
-            ("/Assets/Icons/weapon_projspeed.png",   "Proj Spd",    u.SpeedOfProjectiles),
-            ("/Assets/Icons/weapon_shotspersec.png", "Shots/s",     u.ShotsPerSecond),
-            ("/Assets/Icons/weapon_reload.png",      "Reload",      u.ReloadSpeed),
-            ("/Assets/Icons/weapon_chargespeed.png", "Charge",      u.ChargeSpeed),
-            ("/Assets/Icons/weapon_clipammo.png",    "Clip",        u.ClipAmmo),
-            ("/Assets/Icons/weapon_blocking.png",    "Block",       u.Blocking),
-        }, round: true, plus: true, iconSize: 22, fontSize: 12);
+            ("weapon_knockback",   "Knockback",   u.Knockback, 6),
+            ("weapon_projectiles", "Projectiles", u.NumberOfProjectiles, 9),
+            ("weapon_projspeed",   "Proj Spd",    u.SpeedOfProjectiles, 10),
+            ("weapon_shotspersec", "Shots/s",     u.ShotsPerSecond, 3),
+            ("weapon_reload",      "Reload",      u.ReloadSpeed, 5),
+            ("weapon_chargespeed", "Charge",      u.ChargeSpeed, 7),
+            ("weapon_clipammo",    "Clip",        u.ClipAmmo, 4),
+            ("weapon_blocking",    "Block",       u.Blocking, 8),
+        }, round: true, plus: true, iconSize: 22, fontSize: 12, archPath: archPath);
 
         // ── Where it came from (templates, other players, the floor) ──
         if (!string.IsNullOrWhiteSpace(d.Footer))
@@ -555,8 +578,8 @@ internal static class ItemCard
 
     // One rule-separated row of icon tiles, four to a line, wrapping past
     // four. Zero-valued stats are omitted and the rest pack left.
-    private static void AddIconRow(Panel body, (string? icon, string label, int value)[] slots,
-                                   bool round, bool plus, double iconSize, double fontSize)
+    private static void AddIconRow(Panel body, (string? icon, string label, int value, int eqsIdx)[] slots,
+                                   bool round, bool plus, double iconSize, double fontSize, string? archPath = null)
     {
         bool any = false;
         foreach (var s in slots) if (s.value != 0) { any = true; break; }
@@ -570,10 +593,10 @@ internal static class ItemCard
             Margin = new Thickness(0, 8, 0, 8)
         });
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 4 };
-        foreach (var (icon, label, value) in slots)
+        foreach (var (icon, label, value, eqsIdx) in slots)
         {
             if (value == 0) continue;
-            grid.Children.Add(MakeIconTile(icon, label, value, round, plus, iconSize, fontSize));
+            grid.Children.Add(MakeIconTile(icon, label, value, round, plus, iconSize, fontSize, archPath, eqsIdx));
         }
         body.Children.Add(grid);
     }
@@ -582,7 +605,8 @@ internal static class ItemCard
     // stats (damage / resists / weapon extras), square for hero and tower
     // bonuses — the same visual grammar the game's panel uses.
     private static FrameworkElement MakeIconTile(string? iconPath, string label, int value,
-                                                 bool round, bool plus, double iconSize, double fontSize)
+                                                 bool round, bool plus, double iconSize, double fontSize,
+                                                 string? archPath = null, int eqsIdx = -1)
     {
         var col = new StackPanel
         {
@@ -593,17 +617,20 @@ internal static class ItemCard
             ToolTip = label + ": " + value.ToString("N0")
         };
 
-        ImageBrush? iconBrush = GetStatIconBrush(iconPath);
-        if (iconBrush != null)
+        if (!string.IsNullOrEmpty(iconPath))
         {
-            col.Children.Add(new Border
+            var iconBox = new Border
             {
                 Width = iconSize,
                 Height = iconSize,
                 CornerRadius = new CornerRadius(round ? iconSize / 2 : 4),
-                Background = iconBrush,
                 HorizontalAlignment = HorizontalAlignment.Center
-            });
+            };
+            if (!string.IsNullOrEmpty(archPath) && eqsIdx >= 0)
+                GameIcon.BindArchetypeStatBackground(iconBox, archPath, eqsIdx, iconPath);
+            else
+                GameIcon.BindBackground(iconBox, iconPath);
+            col.Children.Add(iconBox);
         }
         else
         {
@@ -641,29 +668,326 @@ internal static class ItemCard
         return col;
     }
 
-    private static ImageBrush? GetStatIconBrush(string? iconPath)
-    {
-        if (iconPath == null) return null;
-        if (StatIconBrushes.TryGetValue(iconPath, out ImageBrush? cached)) return cached;
+    // ── 2D item icon rendering & LRU cache ───────────────────────
 
+    internal static BitmapSource? TryGetCachedBitmap(ItemIconSpec spec, out bool found)
+    {
+        string key = spec.CacheKey;
+        lock (IconCacheGate)
+        {
+            if (IconCache.TryGetValue(key, out var bmp))
+            {
+                found = true;
+                return bmp;
+            }
+        }
+        found = false;
+        return null;
+    }
+
+    internal static BitmapSource? GetOrRenderBitmap(ItemIconSpec spec)
+    {
+        string key = spec.CacheKey;
+        lock (IconCacheGate)
+        {
+            if (IconCache.TryGetValue(key, out var cached)) return cached;
+        }
+
+        BitmapSource? bmp = null;
         try
         {
-            var bmp = new System.Windows.Media.Imaging.BitmapImage();
-            bmp.BeginInit();
-            bmp.UriSource = new Uri("pack://application:,,," + iconPath, UriKind.Absolute);
-            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-            bmp.EndInit();
-            bmp.Freeze();
+            byte[]? bgra = UpkIconStore.RenderBgra32(spec, out int w, out int h);
+            if (bgra != null && w > 0 && h > 0)
+            {
+                var created = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, bgra, w * 4);
+                created.Freeze();
+                bmp = created;
+            }
+        }
+        catch { bmp = null; }
 
-            var brush = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
-            brush.Freeze();
-            StatIconBrushes[iconPath] = brush;
-            return brush;
-        }
-        catch
+        if (bmp != null || UpkIconStore.IsAvailable)
         {
-            StatIconBrushes[iconPath] = null;
-            return null;
+            lock (IconCacheGate)
+            {
+                if (!IconCache.ContainsKey(key))
+                {
+                    if (IconCache.Count >= MaxCachedBitmaps && IconCacheLru.First != null)
+                    {
+                        IconCache.Remove(IconCacheLru.First.Value);
+                        IconCacheLru.RemoveFirst();
+                    }
+                    IconCache[key] = bmp;
+                    IconCacheLru.AddLast(key);
+                }
+            }
         }
+        return bmp;
+    }
+
+    // Builds a self-contained icon slot with a subtle pulsing shimmer while
+    // decoding on a worker thread, then a smooth 140 ms fade-in once ready.
+    // Shared by Forge/Template/Picker cards, Hero Viewer, Item Dupe, and Editors.
+    internal static Border CreateIconSlot(ItemIconSpec spec, Color borderAccent, int size = 66, int cornerRadius = 10)
+    {
+        int imgSize = Math.Max(16, size - 8);
+        var shimmer = new Border
+        {
+            Width = imgSize - 8,
+            Height = imgSize - 8,
+            CornerRadius = new CornerRadius(Math.Max(4, cornerRadius - 3)),
+            Background = IconShimmerBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        var img = new Image
+        {
+            Width = imgSize,
+            Height = imgSize,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var grid = new Grid();
+        grid.Children.Add(shimmer);
+        grid.Children.Add(img);
+
+        var slot = new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(cornerRadius),
+            Background = IconSlotBgBrush,
+            BorderBrush = new SolidColorBrush(Color.FromArgb(70, borderAccent.R, borderAccent.G, borderAccent.B)),
+            BorderThickness = new Thickness(1),
+            Child = grid
+        };
+        slot.Unloaded += (_, _) => StopShimmer(shimmer);
+        BindIconAsync(spec, slot, img, shimmer);
+        return slot;
+    }
+
+    internal static void BindIconAsync(ItemIconSpec spec, FrameworkElement slot, Image img, FrameworkElement? shimmer = null, int? versionTag = null)
+    {
+        var cached = TryGetCachedBitmap(spec, out bool found);
+        if (found)
+        {
+            StopShimmer(shimmer);
+            if (cached != null)
+            {
+                img.BeginAnimation(UIElement.OpacityProperty, null);
+                img.Opacity = 1;
+                img.Source = cached;
+                slot.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                slot.Visibility = Visibility.Collapsed;
+            }
+            return;
+        }
+
+        // Only pulse when we don't already have an image displayed (so live color
+        // editing in the editors swaps cleanly without flickering to a shimmer).
+        if (img.Source == null)
+        {
+            img.Opacity = 0;
+            StartShimmer(shimmer);
+        }
+
+        _ = Task.Run(() => GetOrRenderBitmap(spec)).ContinueWith(t =>
+        {
+            var bmp = t.IsCompletedSuccessfully ? t.Result : null;
+            slot.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+            {
+                if (versionTag.HasValue && slot.Tag is int cur && cur != versionTag.Value) return;
+                StopShimmer(shimmer);
+                if (bmp != null)
+                {
+                    bool fadeIn = img.Source == null && slot.IsLoaded;
+                    img.Source = bmp;
+                    slot.Visibility = Visibility.Visible;
+                    if (fadeIn)
+                    {
+                        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140))
+                        {
+                            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                        };
+                        img.BeginAnimation(UIElement.OpacityProperty, fade);
+                    }
+                    else
+                    {
+                        img.BeginAnimation(UIElement.OpacityProperty, null);
+                        img.Opacity = 1;
+                    }
+                }
+                else if (img.Source == null)
+                {
+                    slot.Visibility = Visibility.Collapsed;
+                }
+            });
+        }, TaskScheduler.Default);
+    }
+
+    private static void StartShimmer(FrameworkElement? shimmer)
+    {
+        if (shimmer == null) return;
+        shimmer.Visibility = Visibility.Visible;
+        var pulse = new DoubleAnimation(0.22, 0.78, TimeSpan.FromMilliseconds(650))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        shimmer.BeginAnimation(UIElement.OpacityProperty, pulse);
+    }
+
+    private static void StopShimmer(FrameworkElement? shimmer)
+    {
+        if (shimmer == null) return;
+        shimmer.BeginAnimation(UIElement.OpacityProperty, null);
+        shimmer.Visibility = Visibility.Collapsed;
+    }
+
+    // ── 2D hero portrait rendering (shares the same LRU cache & shimmer) ──
+
+    internal static Border CreateHeroPortraitSlot(HeroPortraitSpec spec, Color borderAccent, int size = 56, int cornerRadius = 9)
+    {
+        int imgSize = Math.Max(16, size - 6);
+        var shimmer = new Border
+        {
+            Width = imgSize - 6,
+            Height = imgSize - 6,
+            CornerRadius = new CornerRadius(Math.Max(4, cornerRadius - 3)),
+            Background = IconShimmerBrush,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        var img = new Image
+        {
+            Width = imgSize,
+            Height = imgSize,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var grid = new Grid();
+        grid.Children.Add(shimmer);
+        grid.Children.Add(img);
+
+        var slot = new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(cornerRadius),
+            Background = IconSlotBgBrush,
+            BorderBrush = new SolidColorBrush(Color.FromArgb(80, borderAccent.R, borderAccent.G, borderAccent.B)),
+            BorderThickness = new Thickness(1),
+            Child = grid
+        };
+        slot.Unloaded += (_, _) => StopShimmer(shimmer);
+        BindHeroPortraitAsync(spec, slot, img, shimmer);
+        return slot;
+    }
+
+    internal static void BindHeroPortraitAsync(HeroPortraitSpec spec, FrameworkElement slot, Image img, FrameworkElement? shimmer = null, int? versionTag = null)
+    {
+        string key = spec.CacheKey;
+        lock (IconCacheGate)
+        {
+            if (IconCache.TryGetValue(key, out var cached))
+            {
+                StopShimmer(shimmer);
+                if (cached != null)
+                {
+                    img.BeginAnimation(UIElement.OpacityProperty, null);
+                    img.Opacity = 1;
+                    img.Source = cached;
+                    slot.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    slot.Visibility = Visibility.Collapsed;
+                }
+                return;
+            }
+        }
+
+        if (img.Source == null)
+        {
+            img.Opacity = 0;
+            StartShimmer(shimmer);
+        }
+
+        _ = Task.Run(() =>
+        {
+            BitmapSource? bmp = null;
+            try
+            {
+                byte[]? bgra = UpkIconStore.RenderHeroPortraitBgra32(spec, out int w, out int h);
+                if (bgra != null && w > 0 && h > 0)
+                {
+                    var created = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, bgra, w * 4);
+                    created.Freeze();
+                    bmp = created;
+                }
+            }
+            catch { bmp = null; }
+
+            if (bmp != null || UpkIconStore.IsAvailable)
+            {
+                lock (IconCacheGate)
+                {
+                    if (!IconCache.ContainsKey(key))
+                    {
+                        if (IconCache.Count >= MaxCachedBitmaps && IconCacheLru.First != null)
+                        {
+                            IconCache.Remove(IconCacheLru.First.Value);
+                            IconCacheLru.RemoveFirst();
+                        }
+                        IconCache[key] = bmp;
+                        IconCacheLru.AddLast(key);
+                    }
+                }
+            }
+            return bmp;
+        }).ContinueWith(t =>
+        {
+            var bmp = t.IsCompletedSuccessfully ? t.Result : null;
+            slot.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+            {
+                if (versionTag.HasValue && slot.Tag is int cur && cur != versionTag.Value) return;
+                StopShimmer(shimmer);
+                if (bmp != null)
+                {
+                    bool fadeIn = img.Source == null && slot.IsLoaded;
+                    img.Source = bmp;
+                    slot.Visibility = Visibility.Visible;
+                    if (fadeIn)
+                    {
+                        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140))
+                        {
+                            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                        };
+                        img.BeginAnimation(UIElement.OpacityProperty, fade);
+                    }
+                    else
+                    {
+                        img.BeginAnimation(UIElement.OpacityProperty, null);
+                        img.Opacity = 1;
+                    }
+                }
+                else if (img.Source == null)
+                {
+                    slot.Visibility = Visibility.Collapsed;
+                }
+            });
+        }, TaskScheduler.Default);
     }
 }

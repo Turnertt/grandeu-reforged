@@ -5,17 +5,36 @@
         Icon="/GrandeuReforged;component/Assets/app-icon.ico" WindowStartupLocation="CenterOwner" Style="{StaticResource ModernWindowStyle}">
     <DockPanel Background="{StaticResource BackgroundBrush}">
         <Border DockPanel.Dock="Top" Height="2" Background="{StaticResource EditAccentBrush}"/>
-        <StackPanel DockPanel.Dock="Top" Margin="22,18,22,14">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{StaticResource EditAccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <TextBlock x:Name="Heading" Text="Edit template" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+        <DockPanel DockPanel.Dock="Top" Margin="22,18,22,14" LastChildFill="True">
+            <Border x:Name="LiveIconSlot" DockPanel.Dock="Left"
+                    Width="76" Height="76" CornerRadius="10"
+                    Background="#2C000000"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1"
+                    Margin="0,2,16,0"
+                    VerticalAlignment="Top"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Border x:Name="LiveIconShimmer" Width="58" Height="58" CornerRadius="7"
+                            Background="#24FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="Collapsed" />
+                    <Image x:Name="LiveIconImg" Width="68" Height="68" Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{StaticResource EditAccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock x:Name="Heading" Text="Edit template" FontSize="21" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                </StackPanel>
+                <TextBlock Text="Changes are saved to your library. Copy onto an item later through Item Dupe."
+                           TextWrapping="Wrap" Margin="0,5,0,14" Foreground="{StaticResource TextSecondaryBrush}"/>
+                <TextBlock Text="Template name" Margin="0,0,0,5" Foreground="{StaticResource TextSecondaryBrush}"/>
+                <TextBox x:Name="TemplateName" MaxLength="120" AutomationProperties.Name="Template name"/>
+                <TextBlock x:Name="BaseItem" Margin="0,9,0,0" TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}"/>
             </StackPanel>
-            <TextBlock Text="Changes are saved to your library. Copy onto an item later through Item Dupe."
-                       TextWrapping="Wrap" Margin="0,5,0,14" Foreground="{StaticResource TextSecondaryBrush}"/>
-            <TextBlock Text="Template name" Margin="0,0,0,5" Foreground="{StaticResource TextSecondaryBrush}"/>
-            <TextBox x:Name="TemplateName" MaxLength="120" AutomationProperties.Name="Template name"/>
-            <TextBlock x:Name="BaseItem" Margin="0,9,0,0" TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}"/>
-        </StackPanel>
+        </DockPanel>
         <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceBrush}" Padding="22,12">
             <StackPanel>
                 <TextBlock x:Name="Status" Text="The captured base item and damage types stay fixed. Save a different source to change them."

@@ -16,11 +16,12 @@ A memory editor for *Dungeon Defenders 1* (`DunDefGame.exe`) — a WPF rewrite o
 
 ## Features
 
+- **In-game item & hero icons** — renders real DD1 item icons, hero portraits (with active costumes and custom colors), elemental/custom stat icons, and class skill icons directly from your DD1 game files with zero external tools or extracted files on disk. Includes live color previews in the Item, Hero, and Template editors.
 - **Forge Viewer** — browse your forge inventory and pick items to modify in seconds. Filter by **Source** (All / Forge / Hero) with real folder names, type, quality (including Ultimate 93 / + / ++), and sort.
-- **Hero Viewer** — every hero's stats, level and equipped items in one place. Double-click a hero or an item to jump straight into its editor.
+- **Hero Viewer** — every hero's portrait, stats, class skills, level, and class-aware paper-doll equipment layout in one place. Double-click a hero or an equipped item to jump straight into its editor.
 - **Max Stat** — one-click max out any item's stats. **Class-aware**: only applies the stats valid for that item and weapon family. Works with Bulk Edit on any mix of item types.
 - **Item Dupe** — copy an item onto another of your items. The source can be one of your own items, a saved template, or gear worn by another player or lying on the floor. The target keeps its own identity. Targets closest to the source are listed first as **Best match** and **Recommended**; any item can be chosen. The copy keeps the target's old look until you drop it and pick it back up.
-- **Templates** — save any item to a reusable library and browse it as Forge-style cards. Add items from a Forge Viewer card, the item editor or Item Dupe; edit a template's stats, colors and text offline; send one to Item Dupe with **Use in Dupe**.
+- **Templates** — save any item to a reusable library and browse it as Forge-style cards. Add items from a Forge Viewer card, the item editor or Item Dupe; edit a template's stats, colors and text offline; export single templates or full packs and import via file picker or drag-and-drop; send one to Item Dupe with **Use in Dupe**.
 - **Forge-style pickers** — choosing a source or target opens the same card view as the Forge Viewer, with search, filters and sorting, and reads the game directly. The source picker has **Forge**, **Templates** and **Players & Floor** tabs.
 - **Bulk Edit** — modify many items at once; only the fields you change are written.
 - **Auto Kill** — flip a switch to instantly clear enemies from the map. Multiplayer-safe hero protection covers every hero class, including DLC heroes, Summoner pets, and Series EV turrets.
@@ -118,8 +119,8 @@ Models/               Plain C# — game memory layout (no WPF dependency)
   *User.cs / *Search.cs Friendlier projections + per-genus search params
 Views/                WPF user controls — search forms, viewers, edit forms, dialogs
 Themes/               WPF resource dictionaries (colors, control styles, frameless window chrome)
-Behaviors/            Small attached behaviors (numeric input, placeholder text)
-Assets/               app-icon + per-stat icons used in the editor
+Behaviors/            Small attached behaviors (numeric input, placeholder text, game-sourced stat icons)
+Assets/               app-icon (in-game item, hero, and stat icons are read directly from DD1's files)
 build.ps1 / build.bat One-shot build wrappers (framework-dependent)
 build-portable.ps1    Self-contained portable build (x86; -Arm64 switch)
 ```

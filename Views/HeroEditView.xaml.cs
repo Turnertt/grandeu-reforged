@@ -16,6 +16,8 @@ public partial class HeroEditView : UserControl
     // Suppress live-swatch updates while we're populating the boxes in
     // ShowDetails, so we don't trigger 9 partial paints as each Text is set.
     private bool _suppressSwatch;
+    private HeroPortraitSpec? _basePortraitSpec;
+    private int _portraitVersion;
 
     public HeroEditView(int address, string name)
     {
@@ -67,6 +69,39 @@ public partial class HeroEditView : UserControl
             TxtColor3R.Text = u.Color3?.R.ToString() ?? "0";
             TxtColor3G.Text = u.Color3?.G.ToString() ?? "0";
             TxtColor3B.Text = u.Color3?.B.ToString() ?? "0";
+
+            // Resolve HeroHealthModifier offset by name so HeroEditView still finds
+            // the UDunDefHero UObject if a future DD1 patch shifts the hero block.
+            int nativeOff = HeroFields.Fallback.Native;
+            try
+            {
+                int heroCls = GameReflection.ClassByName("UDKGame", "DunDefHero", out _);
+                if (heroCls != 0)
+                {
+                    int byName = GameReflection.ClassFieldOffset(heroCls, "HeroHealthModifier", out bool torn);
+                    if (!torn && byName > 0) nativeOff = byName;
+                }
+            }
+            catch { }
+            int heroObj = unchecked(Address - nativeOff);
+            _basePortraitSpec = HeroPortraitSpec.FromLive(heroObj, NativeData);
+            TxtPreviewName.Text = Watermark.StripColorTags(string.IsNullOrWhiteSpace(OriginalName) ? "Hero" : OriginalName);
+            TxtPreviewMeta.Text = $"Lv {NativeData.Level} / {NativeData.MaxLevel}";
+            HeroPreviewBar.Visibility = Visibility.Visible;
+
+            // Bind class-specific Skill 1 & Skill 2 icons (live EquipmentStatIcons/StatIcons[4..5], fallback class map)
+            string heroClass = "";
+            try
+            {
+                var hf = HeroFields.Of(heroObj);
+                heroClass = GameChain.ReadFString(heroObj + hf.ClassDisplayName);
+            }
+            catch { }
+            var (fb1, fb2) = Behaviors.GameIcon.HeroAbilityKeys(heroClass);
+            string ab1 = !string.IsNullOrEmpty(_basePortraitSpec?.Ability1IconPath) ? _basePortraitSpec.Ability1IconPath : fb1;
+            string ab2 = !string.IsNullOrEmpty(_basePortraitSpec?.Ability2IconPath) ? _basePortraitSpec.Ability2IconPath : fb2;
+            Behaviors.GameIcon.BindImage(ImgHeroSkill1, ab1, fb1);
+            Behaviors.GameIcon.BindImage(ImgHeroSkill2, ab2, fb2);
         }
         catch { Base.RaiseMessage("Failed to read hero data.", "Error"); }
         finally
@@ -75,6 +110,7 @@ public partial class HeroEditView : UserControl
             UpdateSwatch(Sw1, TxtColor1R, TxtColor1G, TxtColor1B);
             UpdateSwatch(Sw2, TxtColor2R, TxtColor2G, TxtColor2B);
             UpdateSwatch(Sw3, TxtColor3R, TxtColor3G, TxtColor3B);
+            UpdateLivePortrait();
         }
     }
 
@@ -218,18 +254,44 @@ public partial class HeroEditView : UserControl
     {
         if (_suppressSwatch) return;
         UpdateSwatch(Sw1, TxtColor1R, TxtColor1G, TxtColor1B);
+        UpdateLivePortrait();
     }
 
     private void OnColor2Changed(object sender, TextChangedEventArgs e)
     {
         if (_suppressSwatch) return;
         UpdateSwatch(Sw2, TxtColor2R, TxtColor2G, TxtColor2B);
+        UpdateLivePortrait();
     }
 
     private void OnColor3Changed(object sender, TextChangedEventArgs e)
     {
         if (_suppressSwatch) return;
         UpdateSwatch(Sw3, TxtColor3R, TxtColor3G, TxtColor3B);
+        UpdateLivePortrait();
+    }
+
+    private void UpdateLivePortrait()
+    {
+        if (LivePortraitSlot == null || LivePortraitImg == null) return;
+        if (_basePortraitSpec is not { IsValid: true })
+        {
+            LivePortraitSlot.Visibility = Visibility.Collapsed;
+            return;
+        }
+        int.TryParse(TxtColor1R?.Text, out int r1);
+        int.TryParse(TxtColor1G?.Text, out int g1);
+        int.TryParse(TxtColor1B?.Text, out int b1);
+        int.TryParse(TxtColor2R?.Text, out int r2);
+        int.TryParse(TxtColor2G?.Text, out int g2);
+        int.TryParse(TxtColor2B?.Text, out int b2);
+        int.TryParse(TxtColor3R?.Text, out int r3);
+        int.TryParse(TxtColor3G?.Text, out int g3);
+        int.TryParse(TxtColor3B?.Text, out int b3);
+        var spec = _basePortraitSpec.WithEditedColors(r1, g1, b1, r2, g2, b2, r3, g3, b3);
+        int ver = ++_portraitVersion;
+        LivePortraitSlot.Tag = ver;
+        ItemCard.BindHeroPortraitAsync(spec, LivePortraitSlot, LivePortraitImg, LivePortraitShimmer, ver);
     }
 
     private static void UpdateSwatch(Border? sw, TextBox? r, TextBox? g, TextBox? b)

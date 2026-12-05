@@ -143,6 +143,7 @@ public partial class ItemDupeView : UserControl
         TextBlock addrT = sacrificial ? TxtSacAddr : TxtSrcAddr;
         metaT.Text = "";
         addrT.Text = "";
+        (sacrificial ? SacIconHost : SrcIconHost).Content = null;
         (sacrificial ? SacStats : SrcStats).Children.Clear();
         // Back to the centered empty state ("No X selected" lives there now).
         (sacrificial ? SacBody : SrcBody).Visibility = Visibility.Collapsed;
@@ -169,6 +170,7 @@ public partial class ItemDupeView : UserControl
             metaT.Text = $"{u.EquipmentType}  /  {QualityDisplay.Name(u.Quality2)}  /  Lvl {u.Level}" +
                          (string.IsNullOrWhiteSpace(forger) ? "" : $"  /  forged by {forger}");
             addrT.Text = Base.AddressToString(addr);
+            SetCardIcon(sacrificial, ItemIconSpec.FromLive(addr, native), u.EquipmentType);
             BuildStats(sacrificial ? SacStats : SrcStats, u);
         }
         catch (Exception ex)
@@ -177,10 +179,19 @@ public partial class ItemDupeView : UserControl
             nameT.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "DangerBrush");
             metaT.Text = ex.Message;
             addrT.Text = "";
+            (sacrificial ? SacIconHost : SrcIconHost).Content = null;
             (sacrificial ? SacStats : SrcStats).Children.Clear();
         }
         (sacrificial ? SacEmpty : SrcEmpty).Visibility = Visibility.Collapsed;
         (sacrificial ? SacBody : SrcBody).Visibility = Visibility.Visible;
+    }
+
+    private void SetCardIcon(bool sacrificial, ItemIconSpec? spec, EquipmentType equipType)
+    {
+        var host = sacrificial ? SacIconHost : SrcIconHost;
+        host.Content = spec is { IsValid: true }
+            ? ItemCard.CreateIconSlot(spec, ForgeViewerView.GetTypeColor(equipType), size: 68, cornerRadius: 10)
+            : null;
     }
 
     // Renders the item's stat block — same icon set / layout the Forge
@@ -192,34 +203,34 @@ public partial class ItemDupeView : UserControl
 
         AddStatGrid(host, new (string?, string, int)[]
         {
-            ("/Assets/Icons/hero_health.png",  "Hero HP",   u.HeroHealth),
-            ("/Assets/Icons/hero_damage.png",  "Hero Dmg",  u.HeroDamage),
-            ("/Assets/Icons/hero_speed.png",   "Hero Spd",  u.HeroSpeed),
-            ("/Assets/Icons/hero_casting.png", "Casting",   u.HeroCasting),
-            ("/Assets/Icons/tower_health.png", "Tower HP",  u.TowerHealth),
-            ("/Assets/Icons/tower_damage.png", "Tower Dmg", u.TowerDamage),
-            ("/Assets/Icons/tower_range.png",  "Tower Rng", u.TowerRange),
-            ("/Assets/Icons/tower_speed.png",  "Tower Spd", u.TowerSpeed),
+            ("hero_health",  "Hero HP",   u.HeroHealth),
+            ("hero_damage",  "Hero Dmg",  u.HeroDamage),
+            ("hero_speed",   "Hero Spd",  u.HeroSpeed),
+            ("hero_casting", "Casting",   u.HeroCasting),
+            ("tower_health", "Tower HP",  u.TowerHealth),
+            ("tower_damage", "Tower Dmg", u.TowerDamage),
+            ("tower_range",  "Tower Rng", u.TowerRange),
+            ("tower_speed",  "Tower Spd", u.TowerSpeed),
         });
 
         var wpn = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        AddChip(wpn, "/Assets/Icons/weapon_damage.png",      "Damage",      u.Damage);
-        AddChip(wpn, "/Assets/Icons/weapon_ranged.png",      "Ranged",      u.RangedDamage);
-        AddChip(wpn, "/Assets/Icons/weapon_knockback.png",   "Knockback",   u.Knockback);
-        AddChip(wpn, "/Assets/Icons/weapon_projectiles.png", "Projectiles", u.NumberOfProjectiles);
-        AddChip(wpn, "/Assets/Icons/weapon_projspeed.png",   "Proj Spd",    u.SpeedOfProjectiles);
-        AddChip(wpn, "/Assets/Icons/weapon_reload.png",      "Reload",      u.ReloadSpeed);
-        AddChip(wpn, "/Assets/Icons/weapon_chargespeed.png", "Charge",      u.ChargeSpeed);
-        AddChip(wpn, "/Assets/Icons/weapon_shotspersec.png", "Shots/s",     u.ShotsPerSecond);
-        AddChip(wpn, "/Assets/Icons/weapon_clipammo.png",    "Clip",        u.ClipAmmo);
-        AddChip(wpn, "/Assets/Icons/weapon_blocking.png",    "Block",       u.Blocking);
+        AddChip(wpn, "weapon_damage",      "Damage",      u.Damage);
+        AddChip(wpn, "weapon_ranged",      "Ranged",      u.RangedDamage);
+        AddChip(wpn, "weapon_knockback",   "Knockback",   u.Knockback);
+        AddChip(wpn, "weapon_projectiles", "Projectiles", u.NumberOfProjectiles);
+        AddChip(wpn, "weapon_projspeed",   "Proj Spd",    u.SpeedOfProjectiles);
+        AddChip(wpn, "weapon_reload",      "Reload",      u.ReloadSpeed);
+        AddChip(wpn, "weapon_chargespeed", "Charge",      u.ChargeSpeed);
+        AddChip(wpn, "weapon_shotspersec", "Shots/s",     u.ShotsPerSecond);
+        AddChip(wpn, "weapon_clipammo",    "Clip",        u.ClipAmmo);
+        AddChip(wpn, "weapon_blocking",    "Block",       u.Blocking);
         if (wpn.Children.Count > 0) { AddDivider(host); host.Children.Add(wpn); }
 
         var res = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        AddChip(res, "/Assets/Icons/resist_generic.png",   "Generic",   u.Generic?.Value   ?? 0);
-        AddChip(res, "/Assets/Icons/resist_poison.png",    "Poison",    u.Poison?.Value    ?? 0);
-        AddChip(res, "/Assets/Icons/resist_fire.png",      "Fire",      u.Fire?.Value      ?? 0);
-        AddChip(res, "/Assets/Icons/resist_lightning.png", "Lightning", u.Lightning?.Value ?? 0);
+        AddChip(res, "resist_generic",   "Generic",   u.Generic?.Value   ?? 0);
+        AddChip(res, "resist_poison",    "Poison",    u.Poison?.Value    ?? 0);
+        AddChip(res, "resist_fire",      "Fire",      u.Fire?.Value      ?? 0);
+        AddChip(res, "resist_lightning", "Lightning", u.Lightning?.Value ?? 0);
         if (res.Children.Count > 0) { AddDivider(host); host.Children.Add(res); }
     }
 
@@ -252,16 +263,16 @@ public partial class ItemDupeView : UserControl
         var panel = new StackPanel();
         var valRow = new StackPanel { Orientation = Orientation.Horizontal };
         if (iconPath != null)
-            try
+        {
+            var img = new Image
             {
-                valRow.Children.Add(new Image
-                {
-                    Source = LoadIcon(iconPath),
-                    Width = 14, Height = 14, Margin = new Thickness(0, 0, 4, 0),
-                    VerticalAlignment = VerticalAlignment.Center, Opacity = 0.85
-                });
-            }
-            catch { }
+                Width = 14, Height = 14, Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Center, Opacity = 0.85
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+            Behaviors.GameIcon.BindImage(img, iconPath);
+            valRow.Children.Add(img);
+        }
         valRow.Children.Add(new TextBlock
         {
             Text = value.ToString("N0"),
@@ -299,16 +310,14 @@ public partial class ItemDupeView : UserControl
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
-        try
+        var chipImg = new Image
         {
-            chip.Children.Add(new Image
-            {
-                Source = LoadIcon(iconPath),
-                Width = 13, Height = 13, Margin = new Thickness(0, 0, 4, 0),
-                VerticalAlignment = VerticalAlignment.Center, Opacity = 0.85
-            });
-        }
-        catch { }
+            Width = 13, Height = 13, Margin = new Thickness(0, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center, Opacity = 0.85
+        };
+        RenderOptions.SetBitmapScalingMode(chipImg, BitmapScalingMode.HighQuality);
+        Behaviors.GameIcon.BindImage(chipImg, iconPath);
+        chip.Children.Add(chipImg);
         chip.Children.Add(new TextBlock
         {
             Text = $"{label} {value:N0}",
@@ -326,17 +335,6 @@ public partial class ItemDupeView : UserControl
             Margin = new Thickness(0, 0, 6, 6),
             Child = chip
         });
-    }
-
-    private static BitmapImage LoadIcon(string iconPath)
-    {
-        var bmp = new BitmapImage();
-        bmp.BeginInit();
-        bmp.UriSource = new Uri("pack://application:,,," + iconPath, UriKind.Absolute);
-        bmp.CacheOption = BitmapCacheOption.OnLoad;
-        bmp.EndInit();
-        bmp.Freeze();
-        return bmp;
     }
 
     // DD1 rich names/forgers embed <color:r,g,b>…</color> runs; strip

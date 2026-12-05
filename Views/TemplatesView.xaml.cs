@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
 
 namespace Modinator.Views;
 
@@ -18,13 +19,14 @@ public partial class TemplatesView : UserControl
 {
     private readonly Button _use, _edit, _delete, _more, _add;
     private bool _adding;
+    private int _templateCount;
 
     public TemplatesView()
     {
         InitializeComponent();
         Browser.Configure("TEMPLATES", "\uE8F1", "Search templates by name, item, or description...",
-            "Click to select  ·  double-click to edit",
-            "No templates yet. Press ADD TEMPLATE to save one of your items.");
+            "Click to select  ·  double-click to edit  ·  drop .json files to import",
+            "No templates yet. Press ADD TEMPLATE to save one of your items, or drop a .json template here.");
         Browser.AddNewestSort(select: false);
 
         _use = AddAction("USE IN DUPE", null, "Open Item Dupe with this template as the source.", Use);
@@ -37,8 +39,17 @@ public partial class TemplatesView : UserControl
         _more.Content = DropMenu.ButtonContent("MORE");
         var menu = new DropMenu(_more);
         var duplicate = menu.Add("\uE8C8", "Duplicate template", () => Edit(duplicate: true));
+        var exportOne = menu.Add("\uEDE1", "Export template…", ExportSelected);
+        var exportAll = menu.Add("\uE74E", "Export all templates…", ExportAll);
+        menu.Add("\uE896", "Import templates…", ImportDialog);
         menu.Add("\uE838", "Show file location", ShowFileLocation);
-        menu.Opening += () => DropMenu.SetEnabled(duplicate, SelectedTemplate != null);
+        menu.Opening += () =>
+        {
+            bool hasSel = SelectedTemplate != null;
+            DropMenu.SetEnabled(duplicate, hasSel);
+            DropMenu.SetEnabled(exportOne, hasSel);
+            DropMenu.SetEnabled(exportAll, _templateCount > 0);
+        };
 
         Browser.SelectionChanged += UpdateButtons;
         Browser.Activated += _ => Edit(duplicate: false);
@@ -85,11 +96,13 @@ public partial class TemplatesView : UserControl
                 try { cards.Add(ItemCard.FromTemplate(entry)); }
                 catch { unreadable++; }
             }
+            _templateCount = cards.Count;
             Browser.SetItems(cards, unreadable > 0 ? unreadable + " unreadable files skipped" : "", keepView: true);
             if (select is Guid id) Browser.Select(id.ToString("N"));
         }
         catch (Exception ex)
         {
+            _templateCount = 0;
             Browser.SetItems(Array.Empty<ItemCardData>());
             Browser.SetMessage("Library unavailable: " + ex.Message);
         }
@@ -202,5 +215,152 @@ public partial class TemplatesView : UserControl
             Process.Start(new ProcessStartInfo("explorer.exe", arguments) { UseShellExecute = true });
         }
         catch (Exception ex) { Browser.SetMessage("Could not open the folder: " + ex.Message); }
+    }
+
+    // ── Export / Import (single file, pack, and drag-and-drop) ───
+
+    private void ExportSelected()
+    {
+        if (SelectedTemplate is not ItemTemplate entry) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export item template",
+            Filter = "Item Template (*.json)|*.json",
+            DefaultExt = ".json",
+            FileName = ItemTemplateLibrary.SafeFileName(entry.Name) + ".json"
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            ItemTemplateLibrary.ExportSingle(entry, dlg.FileName);
+            Toast.Show($"Exported “{entry.Name}” to {Path.GetFileName(dlg.FileName)}.", ToastKind.Success, "Template exported");
+        }
+        catch (Exception ex)
+        {
+            Toast.Show("Export failed: " + ex.Message, ToastKind.Error, "Export template");
+        }
+    }
+
+    private void ExportAll()
+    {
+        var entries = ItemTemplateLibrary.Load(out _);
+        if (entries.Count == 0)
+        {
+            Toast.Show("There are no templates to export.", ToastKind.Info, "Export templates");
+            return;
+        }
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export all item templates",
+            Filter = "Item Template Pack (*.json)|*.json",
+            DefaultExt = ".json",
+            FileName = $"GrandeuReforged-Templates-{DateTime.Now:yyyy-MM-dd}.json"
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            ItemTemplateLibrary.ExportPack(entries, dlg.FileName);
+            string noun = entries.Count == 1 ? "template" : "templates";
+            Toast.Show($"Exported {entries.Count} {noun} to {Path.GetFileName(dlg.FileName)}.", ToastKind.Success, "Templates exported");
+        }
+        catch (Exception ex)
+        {
+            Toast.Show("Export failed: " + ex.Message, ToastKind.Error, "Export templates");
+        }
+    }
+
+    private void ImportDialog()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Import item templates",
+            Filter = "Item Templates (*.json)|*.json",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true || dlg.FileNames.Length == 0) return;
+        ImportFiles(dlg.FileNames);
+    }
+
+    private void ImportFiles(IEnumerable<string> paths)
+    {
+        var valid = new List<ItemTemplate>();
+        var errors = new List<string>();
+        foreach (string path in paths)
+        {
+            if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"{Path.GetFileName(path)}: not a .json file");
+                continue;
+            }
+            try
+            {
+                valid.AddRange(ItemTemplateLibrary.ParseImportFile(path));
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(path)}: {ex.Message}");
+            }
+        }
+
+        if (valid.Count == 0)
+        {
+            string reason = errors.Count > 0 ? errors[0] : "No valid templates found.";
+            Toast.Show(reason, ToastKind.Error, "Import failed");
+            return;
+        }
+
+        try
+        {
+            var saved = ItemTemplateLibrary.ImportIntoLibrary(valid);
+            Reload(saved[0].Id);
+            string noun = saved.Count == 1 ? "template" : "templates";
+            if (errors.Count == 0)
+            {
+                Toast.Show($"Imported {saved.Count} {noun}.", ToastKind.Success, "Templates imported");
+            }
+            else
+            {
+                Toast.Show($"Imported {saved.Count} {noun}; skipped {errors.Count} ({errors[0]}).",
+                    ToastKind.Info, "Import partial");
+            }
+        }
+        catch (Exception ex)
+        {
+            Toast.Show("Import failed: " + ex.Message, ToastKind.Error, "Import failed");
+        }
+    }
+
+    private static bool HasJsonDrop(DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return false;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return false;
+        return files.Any(f => f.EndsWith(".json", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void OnDragEnter(object sender, DragEventArgs e)
+    {
+        bool ok = HasJsonDrop(e);
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        DropOverlay.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+        e.Handled = true;
+    }
+
+    private void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = HasJsonDrop(e) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDragLeave(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
+        if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            ImportFiles(files);
+        e.Handled = true;
     }
 }

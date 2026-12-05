@@ -38,7 +38,9 @@ public partial class ItemDupeView
         TxtSrcName.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
         TxtSrcMeta.Text = "Template: " + entry.Name;
         TxtSrcAddr.Text = "Saved " + entry.CreatedUtc.ToLocalTime().ToString("g");
-        BuildStats(SrcStats, Base.ItemToUser(entry.Values.Preview()));
+        var previewUser = Base.ItemToUser(entry.Values.Preview());
+        SetCardIcon(false, ItemIconSpec.FromTemplate(entry), previewUser.EquipmentType);
+        BuildStats(SrcStats, previewUser);
         SrcEmpty.Visibility = Visibility.Collapsed;
         SrcBody.Visibility = Visibility.Visible;
         RefreshDupeEnabled();
