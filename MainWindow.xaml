@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:themes="clr-namespace:Modinator.Themes"
+        xmlns:views="clr-namespace:Modinator.Views"
         Title="Grandeu: Reforged"
         Icon="Assets/app-icon.ico"
         Width="1100" Height="750"
@@ -38,10 +39,12 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,6,0,8">
 
+                        <StackPanel x:Name="SidebarNavPanel">
                         <!-- ── Home ── -->
                         <Button x:Name="BtnHome"
                                 Style="{StaticResource SidebarButton}"
                                 Click="BtnHome_Click" Tag="Home"
+                                ToolTip="Overview dashboard and quick links."
                                 Margin="0,4,0,2">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="14"
@@ -53,7 +56,8 @@
                         <!-- ── Primary tools ── -->
                         <Button x:Name="BtnForgeViewer"
                                 Style="{StaticResource SidebarButton}"
-                                Click="NavButton_Click" Tag="ForgeViewer">
+                                Click="NavButton_Click" Tag="ForgeViewer"
+                                ToolTip="Browse, filter, edit, and bulk-edit items in your item box and on your heroes.">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE71C;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                            VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.7" />
@@ -63,7 +67,8 @@
 
                         <Button x:Name="BtnHeroViewer"
                                 Style="{StaticResource SidebarButton}"
-                                Click="NavButton_Click" Tag="HeroViewer">
+                                Click="NavButton_Click" Tag="HeroViewer"
+                                ToolTip="View your hero deck with live stats and clickable paper-doll equipment.">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                            VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.7" />
@@ -73,7 +78,8 @@
 
                         <Button x:Name="BtnItemDupe"
                                 Style="{StaticResource SidebarButton}"
-                                Click="NavButton_Click" Tag="ItemDupe">
+                                Click="NavButton_Click" Tag="ItemDupe"
+                                ToolTip="Copy any live item or saved template onto a sacrificial target item in your game.">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                            VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.7" />
@@ -83,11 +89,23 @@
 
                         <Button x:Name="BtnTemplates"
                                 Style="{StaticResource SidebarButton}"
-                                Click="NavButton_Click" Tag="Templates">
+                                Click="NavButton_Click" Tag="Templates"
+                                ToolTip="Manage saved .json item blueprints — duplicate, edit offline, export, or import.">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                            VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.7" />
-                                <TextBlock Text="Templates" VerticalAlignment="Center" />
+                                <TextBlock Text="Template Library" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button x:Name="BtnTemplateCreator"
+                                Style="{StaticResource SidebarButton}"
+                                Click="NavButton_Click" Tag="TemplateCreator"
+                                ToolTip="Capture items from Players &amp; Floor, your Forge, or .json files into your Template Library.">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.7" />
+                                <TextBlock Text="Template Creator" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
 
@@ -95,7 +113,8 @@
                              fallback, collapsed by default) ── -->
                         <Button x:Name="BtnAdvancedToggle"
                                 Style="{StaticResource SidebarButton}"
-                                Click="BtnAdvanced_Click" Tag="Advanced">
+                                Click="BtnAdvanced_Click" Tag="Advanced"
+                                ToolTip="Show or hide legacy raw memory search tools (Item, Hero, and Misc Search).">
                             <Grid>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="14"
@@ -112,7 +131,8 @@
                         <StackPanel x:Name="AdvancedPanel" Visibility="Collapsed">
                             <Button x:Name="BtnSearchItem"
                                     Style="{StaticResource SidebarButton}" Padding="34,9"
-                                    Click="NavButton_Click" Tag="ItemSearch">
+                                    Click="NavButton_Click" Tag="ItemSearch"
+                                    ToolTip="Raw memory scan for items by stat values or name.">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xECAD;" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                                VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.6" />
@@ -122,7 +142,8 @@
 
                             <Button x:Name="BtnSearchHero"
                                     Style="{StaticResource SidebarButton}" Padding="34,9"
-                                    Click="NavButton_Click" Tag="HeroSearch">
+                                    Click="NavButton_Click" Tag="HeroSearch"
+                                    ToolTip="Raw memory scan for heroes by level, XP, or stats.">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                                VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.6" />
@@ -132,7 +153,8 @@
 
                             <Button x:Name="BtnSearchMisc"
                                     Style="{StaticResource SidebarButton}" Padding="34,9"
-                                    Click="NavButton_Click" Tag="MiscSearch">
+                                    Click="NavButton_Click" Tag="MiscSearch"
+                                    ToolTip="Raw memory scan for miscellaneous values (mana, wave, custom numbers).">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE950;" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                                VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.6" />
@@ -143,19 +165,22 @@
 
                         <Button x:Name="BtnSettings"
                                 Style="{StaticResource SidebarButton}"
-                                Click="NavButton_Click" Tag="Settings">
+                                Click="NavButton_Click" Tag="Settings"
+                                ToolTip="Global hotkeys, walkthrough controls, save backups, and connection diagnostics.">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="14"
                                            VerticalAlignment="Center" Margin="0,0,10,0" Opacity="0.7" />
                                 <TextBlock Text="Settings" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
+                        </StackPanel>
 
                         <!-- Divider -->
                         <Border Height="1" Background="{StaticResource BorderBrush}"
                                 Margin="14,10" />
 
                         <!-- ── Game Speed (TimeDilation) ── -->
+                        <StackPanel x:Name="GameSpeedSection">
                         <Grid Margin="16,0,14,6">
                             <TextBlock Text="G A M E   S P E E D"
                                        Style="{StaticResource SectionHeader}"
@@ -196,8 +221,10 @@
                                      ToolTip="Game speed multiplier (0.05 - 15). Physics/animation gets glitchy above ~3. Enter to apply." />
                             <Button x:Name="BtnGameSpeedApply" Grid.Column="1"
                                     Content="APPLY" Padding="10,4"
+                                    ToolTip="Apply the custom game speed multiplier."
                                     Click="BtnGameSpeedApply_Click" />
                         </Grid>
+                        </StackPanel>
 
                         <!-- Results is search-context UI: the whole section
                              (its leading divider, header and list) toggles as
@@ -361,5 +388,10 @@
                 </DockPanel>
             </Border>
         </Grid>
+
+        <!-- Interactive walkthrough spotlight overlay -->
+        <views:WalkthroughOverlay x:Name="TourOverlay"
+                                  Grid.ColumnSpan="3"
+                                  Panel.ZIndex="999" />
     </Grid>
 </Window>

@@ -12,6 +12,9 @@ public partial class SettingsView : UserControl
     public SettingsView()
     {
         InitializeComponent();
+        CboReplayTour.ItemsSource = TourDefinitions.All;
+        if (TourDefinitions.All.Count > 0)
+            CboReplayTour.SelectedIndex = 0;
         Loaded += OnLoaded;
     }
 
@@ -31,6 +34,8 @@ public partial class SettingsView : UserControl
         SwPauseOnScan.IsChecked = Base.PauseScan;
         SwErrorLog.IsChecked = Prefs.Current.ErrorLogEnabled;
         SwWatermark.IsChecked = Prefs.Current.WatermarkEditedItems;
+        SwTutorials.IsChecked = Prefs.Current.TutorialsEnabled;
+        RefreshTourStatus();
         if (Window.GetWindow(this) is MainWindow main)
             RefreshHotkeyLabels(main);
         RefreshStatus();
@@ -183,6 +188,46 @@ public partial class SettingsView : UserControl
         if (Prefs.Current.ErrorLogEnabled)
             Base.LogEvent("Error log re-enabled from Settings.");
         RefreshLogStatus();
+    }
+
+    // ── Walkthroughs ────────────────────────────────────────────────
+
+    private void RefreshTourStatus()
+    {
+        int total = TourDefinitions.All.Count;
+        int done = 0;
+        foreach (var t in TourDefinitions.All)
+            if (Prefs.Current.CompletedTours.Contains(t.Id)) done++;
+        TxtTourProgress.Text = $"{done} of {total} walkthroughs completed";
+    }
+
+    private void SwTutorials_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressHandlers) return;
+        Prefs.Current.TutorialsEnabled = SwTutorials.IsChecked == true;
+        Prefs.Current.Save();
+        Toast.Show(
+            Prefs.Current.TutorialsEnabled
+                ? "Unseen tabs will walk you through automatically on first visit."
+                : "Automatic walkthroughs paused. You can still replay any tab with the ? button in the title bar.",
+            ToastKind.Info,
+            Prefs.Current.TutorialsEnabled ? "Walkthroughs on" : "Walkthroughs off");
+    }
+
+    private void BtnReplayTour_Click(object sender, RoutedEventArgs e)
+    {
+        if (CboReplayTour.SelectedItem is not TourDefinition tour) return;
+        if (Window.GetWindow(this) is MainWindow main)
+            main.ReplayTour(tour.Id);
+    }
+
+    private void BtnResetTours_Click(object sender, RoutedEventArgs e)
+    {
+        Prefs.Current.CompletedTours.Clear();
+        Prefs.Current.TutorialsEnabled = true;
+        Prefs.Current.Save();
+        SyncFromState();
+        Toast.Show("All walkthroughs reset — click any tab to walk through it again.", ToastKind.Success, "Walkthroughs reset");
     }
 
     // ── Save backups ────────────────────────────────────────────────

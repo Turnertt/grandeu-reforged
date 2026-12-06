@@ -1154,26 +1154,44 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Margin" Value="0,0,6,0" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Grid>
-                        <Border x:Name="Back" Background="Transparent" CornerRadius="6,6,0,0" Padding="16,9,16,10">
+                        <Border x:Name="Back"
+                                Background="{StaticResource SurfaceLightBrush}"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="14,7">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock x:Name="Glyph"
+                                           Text="{TemplateBinding Tag}"
+                                           FontFamily="Segoe MDL2 Assets"
+                                           FontSize="13"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0" />
                                 <ContentPresenter VerticalAlignment="Center" />
                             </StackPanel>
                         </Border>
-                        <Border x:Name="Underline" Height="2" VerticalAlignment="Bottom"
-                                Background="{StaticResource AccentBrush}" Visibility="Collapsed" />
+                        <Border x:Name="Underline"
+                                Height="2.5"
+                                CornerRadius="1"
+                                Margin="6,0,6,1"
+                                VerticalAlignment="Bottom"
+                                Background="{StaticResource AccentBrush}"
+                                Visibility="Collapsed" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Back" Property="Background" Value="{StaticResource SurfaceLightBrush}" />
+                            <Setter TargetName="Back" Property="Background" Value="{StaticResource SurfaceLighterBrush}" />
+                            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Back" Property="Background" Value="{StaticResource AccentSubtleBrush}" />
+                            <Setter TargetName="Back" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource AccentBrush}" />
                             <Setter TargetName="Underline" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
                         </Trigger>

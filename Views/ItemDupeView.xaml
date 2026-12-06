@@ -7,7 +7,8 @@
             <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="ClipToBounds" Value="True" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -18,27 +19,23 @@
         </Style>
 
         <Style x:Key="ItemNameText" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
-            <Setter Property="FontSize" Value="18" />
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-            <Setter Property="MaxHeight" Value="48" />
+            <Setter Property="MaxHeight" Value="46" />
         </Style>
     </UserControl.Resources>
 
     <Grid Background="{StaticResource BackgroundBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="2" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Background="{StaticResource AccentBrush}" />
-
-        <!-- Top bar: badge + status on the left, actions on the right (one pattern on every screen). -->
-        <Border Grid.Row="1"
+        <!-- Top command bar -->
+        <Border Grid.Row="0"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,0,0,1"
@@ -49,19 +46,17 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="{StaticResource AccentSubtleBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
-                            CornerRadius="4" Padding="8,4" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="11"
-                                       Foreground="{StaticResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
-                            <TextBlock Text="ITEM DUPE" Foreground="{StaticResource AccentBrush}"
-                                       FontSize="10.5" FontWeight="Bold" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                <Border Background="{StaticResource AccentSubtleBrush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                        CornerRadius="5" Padding="9,4" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                   Foreground="{StaticResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                        <TextBlock Text="ITEM DUPE" Foreground="{StaticResource AccentBrush}"
+                                   FontSize="10.5" FontWeight="Bold" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
                 <Border Grid.Column="1" Background="{StaticResource SurfaceLightBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        CornerRadius="5" Padding="10,5" Margin="10,0,0,0"
+                        CornerRadius="6" Padding="10,5" Margin="12,0,12,0"
                         HorizontalAlignment="Left" VerticalAlignment="Center">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -76,7 +71,7 @@
                                    ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                     </Grid>
                 </Border>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnDupe" Content="OVERWRITE TARGET" Tag="&#xE8C8;" ContentTemplate="{StaticResource IconButtonContent}" Style="{StaticResource DangerButton}"
                             Padding="14,7" Height="32" IsEnabled="False" ToolTip="Replace the target item with a copy of the source. Asks before writing." Click="BtnDupe_Click" />
                     <Button x:Name="BtnReset" Content="RESET" Tag="&#xE7A7;" ContentTemplate="{StaticResource IconButtonContent}"
@@ -86,62 +81,59 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <Border Grid.Row="2" Padding="18,10" Background="{StaticResource BackgroundBrush}">
-            <StackPanel>
-                <TextBlock x:Name="TxtCopyHelp" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}"
-                           Text="Copy stats, item type, supported appearance and text. The target keeps its own identity. PICK SOURCE offers your own items, saved templates, and other players&apos; gear or floor items; all of them follow the same Dupe rules."/>
-                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,6,0,0"
-                           Text="Appearance: the copy keeps the sacrificial item's old skin/look until you drop it. Drop it and pick it back up to refresh the skin/texture."/>
-            </StackPanel>
-        </Border>
 
-        <ScrollViewer Grid.Row="3"
+        <!-- Responsive main workspace (side-by-side on wide windows, stacked on narrow windows) -->
+        <ScrollViewer x:Name="WorkspaceScroller"
+                      Grid.Row="1"
                       VerticalScrollBarVisibility="Auto"
-                      Padding="24">
-            <Grid MaxWidth="1120"
-                  HorizontalAlignment="Center">
-                <!-- Two cards with the copy-direction arrow living IN the
-                     gap between them (the old separate flow-header panel
-                     restated what the card headers already say). -->
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="320" />
-                        <ColumnDefinition Width="64" />
-                        <ColumnDefinition Width="*" MinWidth="320" />
-                    </Grid.ColumnDefinitions>
+                      HorizontalScrollBarVisibility="Disabled"
+                      SizeChanged="WorkspaceScroller_SizeChanged"
+                      Padding="20,18,20,20">
+            <Grid MaxWidth="1440" HorizontalAlignment="Stretch">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Column="1"
+                <Grid x:Name="CardsGrid" Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="ColLeft" Width="*" />
+                        <ColumnDefinition x:Name="ColGap" Width="56" />
+                        <ColumnDefinition x:Name="ColRight" Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Flow arrow (horizontal between columns on wide, vertical between rows on narrow) -->
+                    <StackPanel x:Name="FlowIndicator"
+                                Grid.Column="1" Grid.Row="0"
                                 VerticalAlignment="Center"
-                                HorizontalAlignment="Center">
-                        <Border Width="40" Height="40"
-                                CornerRadius="20"
-                                Background="{StaticResource AccentSubtleBrush}"
-                                BorderBrush="{StaticResource AccentBrush}"
-                                BorderThickness="1.5"
+                                HorizontalAlignment="Center"
+                                Margin="0,8">
+                        <Border Width="38" Height="38"
+                                CornerRadius="19"
+                                Background="{StaticResource SurfaceLightBrush}"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1"
                                 ToolTip="The source is copied onto the target">
-                            <TextBlock Text="&#xE72A;"
+                            <TextBlock x:Name="FlowArrowGlyph"
+                                       Text="&#xE72A;"
                                        FontFamily="Segoe MDL2 Assets"
-                                       FontSize="16"
-                                       Foreground="{StaticResource AccentBrush}"
+                                       FontSize="15"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                         </Border>
-                        <TextBlock Text="COPIES"
-                                   Foreground="{StaticResource TextMutedBrush}"
-                                   FontSize="9"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center"
-                                   Margin="0,8,0,0" />
-                        <TextBlock Text="ONTO"
-                                   Foreground="{StaticResource TextMutedBrush}"
-                                   FontSize="9"
-                                   FontWeight="Bold"
-                                   HorizontalAlignment="Center" />
                     </StackPanel>
 
-                    <Border Grid.Column="0"
+                    <!-- ── SOURCE CARD ── -->
+                    <Border x:Name="SourceCardBorder"
+                            Grid.Column="0" Grid.Row="0"
                             Style="{StaticResource DupePanel}"
-                            MinHeight="430">
+                            MinHeight="380">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -149,16 +141,17 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
+                            <!-- Card header -->
                             <Border Grid.Row="0"
-                                    Background="{StaticResource SurfaceLightBrush}"
+                                    Background="{StaticResource SurfaceLighterBrush}"
                                     BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="0,0,0,1"
-                                    CornerRadius="8,8,0,0"
-                                    Padding="16,13">
+                                    CornerRadius="9,9,0,0"
+                                    Padding="16,12">
                                 <Grid>
                                     <StackPanel Orientation="Horizontal">
-                                        <Border Width="30" Height="30"
-                                                CornerRadius="6"
+                                        <Border Width="32" Height="32"
+                                                CornerRadius="7"
                                                 Background="{StaticResource AccentSubtleBrush}"
                                                 BorderBrush="{StaticResource AccentBrush}"
                                                 BorderThickness="1">
@@ -173,15 +166,16 @@
                                             <TextBlock Text="SOURCE"
                                                        Style="{StaticResource PanelLabel}"
                                                        Foreground="{StaticResource AccentBrush}" />
-                                            <TextBlock Text="The item to copy"
-                                                       Foreground="{StaticResource TextMutedBrush}"
-                                                       FontSize="11" />
+                                            <TextBlock Text="Item to copy from"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       FontSize="11.5" />
                                         </StackPanel>
                                     </StackPanel>
 
                                     <Button x:Name="BtnPickSource"
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Center"
+                                            Style="{StaticResource AccentButton}"
                                             Content="PICK SOURCE"
                                             Tag="&#xE8B7;" ContentTemplate="{StaticResource IconButtonContent}"
                                             Padding="14,7"
@@ -191,96 +185,114 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Card body -->
                             <Grid Grid.Row="1">
-                                <!-- Empty state: shown until a source is picked -->
                                 <StackPanel x:Name="SrcEmpty"
                                             VerticalAlignment="Center"
                                             HorizontalAlignment="Center"
                                             Margin="24">
-                                    <Grid HorizontalAlignment="Center" Margin="0,0,0,14">
-                                        <Border Width="56" Height="56"
-                                                CornerRadius="28"
-                                                Background="{StaticResource SurfaceLightBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1" />
+                                    <Border Width="56" Height="56"
+                                            CornerRadius="16"
+                                            Background="{StaticResource SurfaceLightBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Center"
+                                            Margin="0,0,0,12">
                                         <TextBlock Text="&#xE8C8;"
                                                    FontFamily="Segoe MDL2 Assets"
                                                    FontSize="22"
                                                    Foreground="{StaticResource TextMutedBrush}"
                                                    HorizontalAlignment="Center"
                                                    VerticalAlignment="Center" />
-                                    </Grid>
+                                    </Border>
                                     <TextBlock Text="No source selected"
                                                FontSize="14"
                                                FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock Text="Pick an item, a template, or another player&apos;s gear to duplicate."
+                                    <TextBlock Text="Choose one of your items, a saved template, or another player&apos;s gear to copy."
                                                FontSize="11.5"
                                                Foreground="{StaticResource TextMutedBrush}"
                                                HorizontalAlignment="Center"
                                                TextAlignment="Center"
                                                TextWrapping="Wrap"
-                                               MaxWidth="230"
+                                               MaxWidth="260"
                                                Margin="0,5,0,0" />
                                 </StackPanel>
 
                                 <ScrollViewer x:Name="SrcBody"
                                               Visibility="Collapsed"
                                               VerticalScrollBarVisibility="Auto"
-                                              Padding="18,18,14,12">
+                                              Padding="16,14,14,14">
                                     <StackPanel>
-                                        <DockPanel LastChildFill="True">
-                                            <ContentControl x:Name="SrcIconHost"
-                                                            DockPanel.Dock="Left"
-                                                            VerticalAlignment="Top"
-                                                            Margin="0,0,14,0" />
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock x:Name="TxtSrcName"
-                                                           Style="{StaticResource ItemNameText}" />
-                                                <TextBlock x:Name="TxtSrcMeta"
-                                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                                           FontSize="12"
-                                                           Margin="0,7,0,0"
-                                                           TextWrapping="Wrap" />
-                                                <TextBlock x:Name="TxtSrcAddr"
-                                                           Foreground="{StaticResource TextMutedBrush}"
-                                                           FontFamily="Consolas"
-                                                           FontSize="11"
-                                                           Margin="0,6,0,0" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <StackPanel x:Name="SrcStats" Margin="0,14,0,0" />
+                                        <Border Background="{StaticResource SurfaceLightBrush}"
+                                                BorderBrush="{StaticResource BorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12">
+                                            <DockPanel LastChildFill="True">
+                                                <ContentControl x:Name="SrcIconHost"
+                                                                DockPanel.Dock="Left"
+                                                                VerticalAlignment="Center"
+                                                                Margin="0,0,14,0" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock x:Name="TxtSrcName"
+                                                               Style="{StaticResource ItemNameText}" />
+                                                    <TextBlock x:Name="TxtSrcMeta"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                               FontSize="11.5"
+                                                               Margin="0,5,0,0"
+                                                               TextWrapping="Wrap" />
+                                                    <TextBlock x:Name="TxtSrcAddr"
+                                                               Foreground="{StaticResource TextMutedBrush}"
+                                                               FontFamily="Consolas"
+                                                               FontSize="10.5"
+                                                               Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                        <StackPanel x:Name="SrcStats" Margin="0,12,0,0" />
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>
 
+                            <!-- Card footer -->
                             <Border Grid.Row="2"
-                                    Background="{StaticResource BackgroundBrush}"
+                                    Background="{StaticResource SurfaceLightBrush}"
                                     BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="0,1,0,0"
-                                    CornerRadius="0,0,8,8"
-                                    Padding="14,10">
-                                <StackPanel>
+                                    CornerRadius="0,0,9,9"
+                                    Padding="16,9">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE73E;"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource AccentBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <TextBlock Text="Read-only · never modified"
+                                                   Foreground="{StaticResource TextSecondaryBrush}"
+                                                   FontSize="11"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
                                     <Button x:Name="BtnSaveTemplate" Content="ADD TO TEMPLATES" Tag="&#xE8F1;"
                                             ContentTemplate="{StaticResource IconButtonContent}"
                                             Style="{StaticResource GhostButton}"
-                                            Padding="12,5" HorizontalAlignment="Center" Margin="0,0,0,8"
+                                            Padding="10,4" HorizontalAlignment="Right"
                                             Visibility="Collapsed"
-                                            ToolTip="Save the source item to the template library (Templates tab)."
-                                            Click="BtnSaveTemplate_Click"/>
-                                    <TextBlock Text="Never modified"
-                                               Foreground="{StaticResource TextMutedBrush}"
-                                               FontSize="11"
-                                               HorizontalAlignment="Center" />
-                                </StackPanel>
+                                            ToolTip="Save the source item to your Template Library."
+                                            Click="BtnSaveTemplate_Click" />
+                                </Grid>
                             </Border>
                         </Grid>
                     </Border>
 
-                    <Border Grid.Column="2"
+                    <!-- ── TARGET CARD ── -->
+                    <Border x:Name="TargetCardBorder"
+                            Grid.Column="2" Grid.Row="0"
                             Style="{StaticResource DupePanel}"
-                            MinHeight="430">
+                            MinHeight="380">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -288,17 +300,18 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
+                            <!-- Card header -->
                             <Border Grid.Row="0"
-                                    Background="{StaticResource SurfaceLightBrush}"
+                                    Background="{StaticResource SurfaceLighterBrush}"
                                     BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="0,0,0,1"
-                                    CornerRadius="8,8,0,0"
-                                    Padding="16,13">
+                                    CornerRadius="9,9,0,0"
+                                    Padding="16,12">
                                 <Grid>
                                     <StackPanel Orientation="Horizontal">
-                                        <Border Width="30" Height="30"
-                                                CornerRadius="6"
-                                                Background="{StaticResource SurfaceBrush}"
+                                        <Border Width="32" Height="32"
+                                                CornerRadius="7"
+                                                Background="#22ED4245"
                                                 BorderBrush="{StaticResource DangerBrush}"
                                                 BorderThickness="1">
                                             <TextBlock Text="&#xE74D;"
@@ -312,9 +325,9 @@
                                             <TextBlock Text="TARGET"
                                                        Style="{StaticResource PanelLabel}"
                                                        Foreground="{StaticResource DangerBrush}" />
-                                            <TextBlock Text="Becomes the copy"
-                                                       Foreground="{StaticResource TextMutedBrush}"
-                                                       FontSize="11" />
+                                            <TextBlock Text="Item to overwrite"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       FontSize="11.5" />
                                         </StackPanel>
                                     </StackPanel>
 
@@ -330,95 +343,286 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Card body -->
                             <Grid Grid.Row="1">
-                                <!-- Empty state: shown until a target is picked -->
                                 <StackPanel x:Name="SacEmpty"
                                             VerticalAlignment="Center"
                                             HorizontalAlignment="Center"
                                             Margin="24">
-                                    <Grid HorizontalAlignment="Center" Margin="0,0,0,14">
-                                        <Border Width="56" Height="56"
-                                                CornerRadius="28"
-                                                Background="{StaticResource SurfaceLightBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1" />
+                                    <Border Width="56" Height="56"
+                                            CornerRadius="16"
+                                            Background="{StaticResource SurfaceLightBrush}"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Center"
+                                            Margin="0,0,0,12">
                                         <TextBlock Text="&#xE74D;"
                                                    FontFamily="Segoe MDL2 Assets"
                                                    FontSize="22"
                                                    Foreground="{StaticResource TextMutedBrush}"
                                                    HorizontalAlignment="Center"
                                                    VerticalAlignment="Center" />
-                                    </Grid>
+                                    </Border>
                                     <TextBlock Text="No target selected"
                                                FontSize="14"
                                                FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               Foreground="{StaticResource TextPrimaryBrush}"
                                                HorizontalAlignment="Center" />
-                                    <TextBlock Text="Pick a throwaway item — it will be permanently overwritten."
+                                    <TextBlock Text="Pick a throwaway item from your Forge — its stats will be permanently replaced."
                                                FontSize="11.5"
                                                Foreground="{StaticResource TextMutedBrush}"
                                                HorizontalAlignment="Center"
                                                TextAlignment="Center"
                                                TextWrapping="Wrap"
-                                               MaxWidth="230"
+                                               MaxWidth="260"
                                                Margin="0,5,0,0" />
                                 </StackPanel>
 
                                 <ScrollViewer x:Name="SacBody"
                                               Visibility="Collapsed"
                                               VerticalScrollBarVisibility="Auto"
-                                              Padding="18,18,14,12">
+                                              Padding="16,14,14,14">
                                     <StackPanel>
-                                        <DockPanel LastChildFill="True">
-                                            <ContentControl x:Name="SacIconHost"
-                                                            DockPanel.Dock="Left"
-                                                            VerticalAlignment="Top"
-                                                            Margin="0,0,14,0" />
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock x:Name="TxtSacName"
-                                                           Style="{StaticResource ItemNameText}" />
-                                                <TextBlock x:Name="TxtSacMeta"
-                                                           Foreground="{StaticResource TextSecondaryBrush}"
-                                                           FontSize="12"
-                                                           Margin="0,7,0,0"
-                                                           TextWrapping="Wrap" />
-                                                <TextBlock x:Name="TxtSacAddr"
-                                                           Foreground="{StaticResource TextMutedBrush}"
-                                                           FontFamily="Consolas"
-                                                           FontSize="11"
-                                                           Margin="0,6,0,0" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <StackPanel x:Name="SacStats" Margin="0,14,0,0" />
+                                        <Border Background="{StaticResource SurfaceLightBrush}"
+                                                BorderBrush="{StaticResource BorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12">
+                                            <DockPanel LastChildFill="True">
+                                                <ContentControl x:Name="SacIconHost"
+                                                                DockPanel.Dock="Left"
+                                                                VerticalAlignment="Center"
+                                                                Margin="0,0,14,0" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock x:Name="TxtSacName"
+                                                               Style="{StaticResource ItemNameText}" />
+                                                    <TextBlock x:Name="TxtSacMeta"
+                                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                                               FontSize="11.5"
+                                                               Margin="0,5,0,0"
+                                                               TextWrapping="Wrap" />
+                                                    <TextBlock x:Name="TxtSacAddr"
+                                                               Foreground="{StaticResource TextMutedBrush}"
+                                                               FontFamily="Consolas"
+                                                               FontSize="10.5"
+                                                               Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                        <StackPanel x:Name="SacStats" Margin="0,12,0,0" />
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>
 
+                            <!-- Card footer -->
                             <Border Grid.Row="2"
-                                    Background="{StaticResource BackgroundBrush}"
+                                    Background="{StaticResource SurfaceLightBrush}"
                                     BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="0,1,0,0"
-                                    CornerRadius="0,0,8,8"
-                                    Padding="14,10">
-                                <StackPanel>
+                                    CornerRadius="0,0,9,9"
+                                    Padding="16,9">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="&#xE7BA;"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="11"
+                                                   Foreground="{StaticResource DangerBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <TextBlock Text="Permanently overwritten"
+                                                   Foreground="{StaticResource DangerBrush}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
                                     <Button x:Name="BtnSaveTargetTemplate" Content="ADD TO TEMPLATES" Tag="&#xE8F1;"
                                             ContentTemplate="{StaticResource IconButtonContent}"
                                             Style="{StaticResource GhostButton}"
-                                            Padding="12,5" HorizontalAlignment="Center" Margin="0,0,0,8"
+                                            Padding="10,4" HorizontalAlignment="Right"
                                             Visibility="Collapsed"
-                                            ToolTip="Save the target item to the template library before it is overwritten."
-                                            Click="BtnSaveTargetTemplate_Click"/>
-                                    <TextBlock Text="Permanently overwritten"
-                                               Foreground="{StaticResource DangerBrush}"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               HorizontalAlignment="Center" />
-                                </StackPanel>
+                                            ToolTip="Save the target item to your Template Library before it is overwritten."
+                                            Click="BtnSaveTargetTemplate_Click" />
+                                </Grid>
                             </Border>
                         </Grid>
                     </Border>
                 </Grid>
+
+                <!-- Compact tip strip below the cards -->
+                <Border Grid.Row="1"
+                        Background="{StaticResource SurfaceBrush}"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="14,10"
+                        Margin="0,14,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#xE946;"
+                                   FontFamily="Segoe MDL2 Assets"
+                                   FontSize="13"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   VerticalAlignment="Top"
+                                   Margin="0,2,10,0" />
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="TxtCopyHelp"
+                                       TextWrapping="Wrap"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       Text="Copies stats, item type, supported appearance, and text while keeping the target&apos;s identity." />
+                            <TextBlock TextWrapping="Wrap"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       Margin="0,3,0,0"
+                                       Text="Tip: Drop the copied item in-game and pick it back up to refresh its 3D skin and texture." />
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </ScrollViewer>
+
+        <!-- Walkthrough-only picker menu preview (collapsed outside tour) -->
+        <Grid x:Name="DemoPickerHost"
+              Grid.RowSpan="2"
+              Visibility="Collapsed"
+              IsHitTestVisible="False"
+              Background="#66000000">
+            <Border x:Name="DemoPickerPanel"
+                    Width="560"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="24" ShadowDepth="6" Opacity="0.55" />
+                </Border.Effect>
+                <StackPanel>
+                    <!-- Picker header -->
+                    <Border Background="{StaticResource SurfaceLighterBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="0,0,0,1"
+                            CornerRadius="9,9,0,0"
+                            Padding="16,12">
+                        <Grid>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                           Foreground="{StaticResource AccentBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,8,0" />
+                                <TextBlock x:Name="DemoPickerTitle"
+                                           Text="Pick Source Item"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Border HorizontalAlignment="Right"
+                                    Background="{StaticResource AccentSubtleBrush}"
+                                    BorderBrush="{StaticResource AccentBrush}"
+                                    BorderThickness="1" CornerRadius="4" Padding="7,2">
+                                <TextBlock Text="DEMO PREVIEW"
+                                           Foreground="{StaticResource AccentBrush}"
+                                           FontSize="9.5" FontWeight="Bold" />
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Source tabs strip (visible in Source picker mode) -->
+                    <Border x:Name="DemoPickerTabs"
+                            Background="{StaticResource SurfaceLightBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="14,8">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Background="{StaticResource AccentSubtleBrush}"
+                                    BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                    CornerRadius="6" Padding="10,5" Margin="0,0,8,0">
+                                <TextBlock Text="Your Items" Foreground="{StaticResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" />
+                            </Border>
+                            <Border Background="{StaticResource SurfaceBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                    CornerRadius="6" Padding="10,5" Margin="0,0,8,0">
+                                <TextBlock Text="Templates" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" />
+                            </Border>
+                            <Border Background="{StaticResource SurfaceBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                    CornerRadius="6" Padding="10,5">
+                                <TextBlock Text="Players &amp; Floor" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Demo item list -->
+                    <StackPanel Margin="16,14">
+                        <Border Background="{StaticResource AccentSubtleBrush}"
+                                BorderBrush="{StaticResource AccentBrush}" BorderThickness="1.5"
+                                CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
+                            <Grid>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="DemoPickerItem1Name"
+                                                   Text="Obsidian Gladius (Demo)"
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   FontSize="13" FontWeight="SemiBold" />
+                                        <Border x:Name="DemoPickerBadge"
+                                                Background="{StaticResource AccentBrush}"
+                                                CornerRadius="4" Padding="6,1" Margin="8,0,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="DemoPickerBadgeText"
+                                                       Text="SELECTED"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                       FontSize="9" FontWeight="Bold" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="DemoPickerItem1Meta"
+                                               Text="Weapon  ·  Ultimate++  ·  Lvl 250  ·  Dmg 18,500"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               FontSize="11" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Background="{StaticResource SurfaceLightBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="12,10" Opacity="0.72">
+                            <StackPanel>
+                                <TextBlock x:Name="DemoPickerItem2Name"
+                                           Text="Crystal Guardian (Demo)"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="12.5" FontWeight="SemiBold" />
+                                <TextBlock x:Name="DemoPickerItem2Meta"
+                                           Text="Familiar  ·  Ultimate+  ·  Lvl 180  ·  Tower Dmg +540"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontSize="11" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Picker footer -->
+                    <Border Background="{StaticResource SurfaceLightBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="0,0,9,9"
+                            Padding="16,10">
+                        <DockPanel>
+                            <TextBlock x:Name="DemoPickerHint"
+                                       Text="Click an item, then press CHOOSE (or double-click)."
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="11" VerticalAlignment="Center" />
+                            <Border DockPanel.Dock="Right"
+                                    Background="{StaticResource AccentBrush}"
+                                    CornerRadius="5" Padding="14,6">
+                                <TextBlock x:Name="DemoPickerAction"
+                                           Text="CHOOSE SOURCE"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="11" FontWeight="SemiBold" />
+                            </Border>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

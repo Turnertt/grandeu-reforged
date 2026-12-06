@@ -22,7 +22,7 @@ namespace Modinator.Views;
 // whole ItemNative; never copy a per-instance NativeArray pointer. This
 // is the lowest-crash external dupe and supersedes the old removed
 // ItemEditView clone button.
-public partial class ItemDupeView : UserControl
+public partial class ItemDupeView : UserControl, ITourDemoHost
 {
     private int? _sacrificialAddr;
     private int? _sourceAddr;
@@ -124,6 +124,38 @@ public partial class ItemDupeView : UserControl
                 : "Ready. OVERWRITE TARGET will replace the target item." + (mismatch != null ? " " + mismatch : ""));
     }
 
+    private bool _stackedLayout;
+
+    private void WorkspaceScroller_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool stack = e.NewSize.Width < 760;
+        if (stack == _stackedLayout && e.PreviousSize.Width > 0) return;
+        _stackedLayout = stack;
+
+        if (stack)
+        {
+            ColGap.Width = new GridLength(0);
+            ColRight.Width = new GridLength(0);
+            Grid.SetColumn(SourceCardBorder, 0); Grid.SetRow(SourceCardBorder, 0);
+            Grid.SetColumn(FlowIndicator,    0); Grid.SetRow(FlowIndicator,    1);
+            Grid.SetColumn(TargetCardBorder, 0); Grid.SetRow(TargetCardBorder, 2);
+            FlowArrowGlyph.Text = "\uE74B"; // Down arrow
+            SourceCardBorder.MinHeight = 260;
+            TargetCardBorder.MinHeight = 260;
+        }
+        else
+        {
+            ColGap.Width = new GridLength(56);
+            ColRight.Width = new GridLength(1, GridUnitType.Star);
+            Grid.SetColumn(SourceCardBorder, 0); Grid.SetRow(SourceCardBorder, 0);
+            Grid.SetColumn(FlowIndicator,    1); Grid.SetRow(FlowIndicator,    0);
+            Grid.SetColumn(TargetCardBorder, 2); Grid.SetRow(TargetCardBorder, 0);
+            FlowArrowGlyph.Text = "\uE72A"; // Right arrow
+            SourceCardBorder.MinHeight = 380;
+            TargetCardBorder.MinHeight = 380;
+        }
+    }
+
     private void BtnReset_Click(object sender, RoutedEventArgs e)
     {
         _sacrificialAddr = null;
@@ -148,6 +180,131 @@ public partial class ItemDupeView : UserControl
         // Back to the centered empty state ("No X selected" lives there now).
         (sacrificial ? SacBody : SrcBody).Visibility = Visibility.Collapsed;
         (sacrificial ? SacEmpty : SrcEmpty).Visibility = Visibility.Visible;
+    }
+
+    // ── Interactive walkthrough demo (non-destructive) ───────────────
+
+    private bool _tourDemoActive;
+
+    public void OnTourStep(string tourId, int stepIndex)
+    {
+        if (tourId != "ItemDupe") return;
+        _tourDemoActive = true;
+
+        var demoSource = new ItemUser
+        {
+            EquipmentType = EquipmentType.Weapon,
+            Quality2 = (Quality2)22, // Ultimate++
+            Level = 250,
+            MaxLevel = 250,
+            HeroHealth = 420,
+            HeroDamage = 580,
+            HeroSpeed = 310,
+            TowerDamage = 490,
+            Damage = 18500,
+        };
+        var demoTarget = new ItemUser
+        {
+            EquipmentType = EquipmentType.Weapon,
+            Quality2 = (Quality2)0, // Worn
+            Level = 1,
+            MaxLevel = 12,
+            HeroHealth = 4,
+            Damage = 18,
+        };
+
+        if (stepIndex >= 3)
+            ShowDemoCard(sacrificial: false, "Obsidian Gladius (Demo)", "Weapon  /  Ultimate++  /  Lvl 250", "Demo source — read-only", demoSource);
+        else
+            ClearCard(sacrificial: false);
+
+        if (stepIndex >= 5)
+            ShowDemoCard(sacrificial: true, "Worn Iron Sword (Demo)", "Weapon  /  Worn  /  Lvl 1", "Demo target — will be overwritten", demoTarget);
+        else
+            ClearCard(sacrificial: true);
+
+        // Show embedded picker menu preview on step 2 (Source picker) and step 4 (Target picker)
+        if (stepIndex == 2)
+        {
+            DemoPickerHost.Visibility = Visibility.Visible;
+            DemoPickerTitle.Text = "Pick Source Item";
+            DemoPickerTabs.Visibility = Visibility.Visible;
+            DemoPickerItem1Name.Text = "Obsidian Gladius (Demo)";
+            DemoPickerItem1Meta.Text = "Weapon  ·  Ultimate++  ·  Lvl 250  ·  Dmg 18,500";
+            DemoPickerBadgeText.Text = "SELECTED";
+            DemoPickerItem2Name.Text = "Crystal Guardian (Demo)";
+            DemoPickerItem2Meta.Text = "Familiar  ·  Ultimate+  ·  Lvl 180  ·  Tower Dmg +540";
+            DemoPickerHint.Text = "Browse Your Items, saved Templates, or Players & Floor.";
+            DemoPickerAction.Text = "CHOOSE SOURCE";
+        }
+        else if (stepIndex == 4)
+        {
+            DemoPickerHost.Visibility = Visibility.Visible;
+            DemoPickerTitle.Text = "Pick Target Item (Will Be Overwritten)";
+            DemoPickerTabs.Visibility = Visibility.Collapsed;
+            DemoPickerItem1Name.Text = "Worn Iron Sword (Demo)";
+            DemoPickerItem1Meta.Text = "Weapon  ·  Worn  ·  Lvl 1  ·  Item Box";
+            DemoPickerBadgeText.Text = "SAME TYPE MATCH";
+            DemoPickerItem2Name.Text = "Rusty Broadsword (Demo)";
+            DemoPickerItem2Meta.Text = "Weapon  ·  Worn  ·  Lvl 3  ·  Item Box";
+            DemoPickerHint.Text = "Only your own items appear here — matching types are listed first.";
+            DemoPickerAction.Text = "CHOOSE TARGET";
+        }
+        else
+        {
+            DemoPickerHost.Visibility = Visibility.Collapsed;
+        }
+
+        BtnDupe.IsEnabled = stepIndex >= 5;
+        BtnSaveTemplate.Visibility = Visibility.Collapsed;
+        BtnSaveTargetTemplate.Visibility = Visibility.Collapsed;
+        TxtStatus.Text = stepIndex switch
+        {
+            0 => "Pick a source and a target item.",
+            1 => "Step 1: Click PICK SOURCE to open the source picker.",
+            2 => "Step 2: Choose an item from Your Items, Templates, or Players & Floor.",
+            3 => "Step 3: Source loaded! Now click PICK TARGET.",
+            4 => "Step 4: Pick an unwanted item you own to overwrite.",
+            _ => "Step 5: Ready — OVERWRITE TARGET copies Source onto Target.",
+        };
+    }
+
+    public void OnTourEnd(string tourId)
+    {
+        if (!_tourDemoActive) return;
+        _tourDemoActive = false;
+        DemoPickerHost.Visibility = Visibility.Collapsed;
+
+        // Restore real source card
+        if (_templateSource != null)
+            UseTemplate(_templateSource);
+        else if (_sourceAddr is int sa)
+            ShowItem(false, sa);
+        else
+            ClearCard(false);
+
+        // Restore real target card
+        if (_sacrificialAddr is int ta)
+            ShowItem(true, ta);
+        else
+            ClearCard(true);
+
+        RefreshDupeEnabled();
+    }
+
+    private void ShowDemoCard(bool sacrificial, string name, string meta, string footer, ItemUser stats)
+    {
+        TextBlock nameT = sacrificial ? TxtSacName : TxtSrcName;
+        TextBlock metaT = sacrificial ? TxtSacMeta : TxtSrcMeta;
+        TextBlock addrT = sacrificial ? TxtSacAddr : TxtSrcAddr;
+        nameT.Text = name;
+        nameT.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        metaT.Text = meta;
+        addrT.Text = footer;
+        (sacrificial ? SacIconHost : SrcIconHost).Content = null;
+        BuildStats(sacrificial ? SacStats : SrcStats, stats);
+        (sacrificial ? SacEmpty : SrcEmpty).Visibility = Visibility.Collapsed;
+        (sacrificial ? SacBody : SrcBody).Visibility = Visibility.Visible;
     }
 
     // Fills one card's three text blocks and swaps the empty state out
@@ -190,7 +347,7 @@ public partial class ItemDupeView : UserControl
     {
         var host = sacrificial ? SacIconHost : SrcIconHost;
         host.Content = spec is { IsValid: true }
-            ? ItemCard.CreateIconSlot(spec, ForgeViewerView.GetTypeColor(equipType), size: 68, cornerRadius: 10)
+            ? ItemCard.CreateIconSlot(spec, ForgeViewerView.GetTypeColor(equipType), size: 72, cornerRadius: 10)
             : null;
     }
 

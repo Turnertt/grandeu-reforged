@@ -24,7 +24,8 @@
             <TextBlock Text="Every toggle from the title bar, usable while you're playing. Click a button, then press the new combo — it must include Ctrl, Shift or Alt. Esc cancels."
                        Foreground="{StaticResource TextSecondaryBrush}"
                        FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10" />
-            <Border Background="{StaticResource SurfaceBrush}"
+            <Border x:Name="HotkeysCard"
+                    Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     CornerRadius="10" Padding="0" Margin="0,0,0,22">
                 <StackPanel>
@@ -120,6 +121,60 @@
                 </StackPanel>
             </Border>
 
+            <!-- ─── WALKTHROUGHS ─── -->
+            <TextBlock Text="W A L K T H R O U G H S"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="10.5" FontWeight="Bold"
+                       Margin="0,0,0,10" />
+            <TextBlock Text="Interactive guides that walk you through each tab the first time you open it. You can also click the ? button in the title bar anytime."
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10" />
+            <Border x:Name="WalkthroughsCard"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="20,16" Margin="0,0,0,22">
+                <StackPanel>
+                    <DockPanel>
+                        <ToggleButton x:Name="SwTutorials" DockPanel.Dock="Right"
+                                      Style="{StaticResource ToggleSwitch}"
+                                      VerticalAlignment="Center" Margin="16,0,0,0"
+                                      ToolTip="Automatically start a tab's walkthrough on your first visit."
+                                      Checked="SwTutorials_Toggled"
+                                      Unchecked="SwTutorials_Toggled" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Show walkthroughs on first visit"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       FontSize="13" FontWeight="SemiBold" />
+                            <TextBlock x:Name="TxtTourProgress"
+                                       Text="0 of 7 walkthroughs completed"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="11" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Border Height="1" Background="{StaticResource BorderBrush}" Opacity="0.5" Margin="0,14" />
+
+                    <WrapPanel VerticalAlignment="Center">
+                        <ComboBox x:Name="CboReplayTour"
+                                  Width="210" Height="30"
+                                  Margin="0,0,8,6"
+                                  DisplayMemberPath="DisplayName"
+                                  ToolTip="Pick any feature walkthrough to jump straight to that tab and replay it." />
+                        <Button x:Name="BtnReplayTour"
+                                Content="REPLAY WALKTHROUGH"
+                                Style="{StaticResource AccentButton}"
+                                Padding="14,6" Height="30" Margin="0,0,10,6"
+                                ToolTip="Jump to the selected tab and start its step-by-step walkthrough."
+                                Click="BtnReplayTour_Click" />
+                        <Button x:Name="BtnResetTours"
+                                Content="RESET ALL"
+                                Padding="14,6" Height="30" Margin="0,0,0,6"
+                                ToolTip="Mark all walkthroughs as unseen so each tab walks you through again on next visit."
+                                Click="BtnResetTours_Click" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
             <!-- ─── ADVANCED ─── -->
             <!-- Four grouped cards, each with its own short description and
                  only the buttons that belong to it. An earlier pass merged
@@ -179,7 +234,8 @@
             </Border>
 
             <!-- Save backups -->
-            <Border Background="{StaticResource SurfaceBrush}"
+            <Border x:Name="BackupsCard"
+                    Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     CornerRadius="10" Padding="20,16" Margin="0,0,0,12">
                 <StackPanel>

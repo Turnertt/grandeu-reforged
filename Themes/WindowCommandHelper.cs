@@ -30,7 +30,13 @@ public class WindowCommandHelper : Freezable
 
             window.CommandBindings.Add(new CommandBinding(
                 SystemCommands.MaximizeWindowCommand,
-                (s, args) => SystemCommands.MaximizeWindow(window)));
+                (s, args) =>
+                {
+                    if (window.WindowState == WindowState.Maximized)
+                        SystemCommands.RestoreWindow(window);
+                    else
+                        SystemCommands.MaximizeWindow(window);
+                }));
 
             window.CommandBindings.Add(new CommandBinding(
                 SystemCommands.MinimizeWindowCommand,

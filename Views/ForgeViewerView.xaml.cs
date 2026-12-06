@@ -103,7 +103,10 @@ public partial class ForgeViewerView : UserControl
 
     // ── Button handlers ──────────────────────────────────────────
 
-    private void BtnScan_Click(object sender, RoutedEventArgs e) => RunForgeScan();
+    private void BtnScan_Click(object sender, RoutedEventArgs e) => _ = RunForgeScanAsync();
+
+    internal System.Threading.Tasks.Task AutoScanAsync(Modinator.MainWindow host)
+        => RunForgeScanAsync(host, silent: true);
 
     private void Source_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -111,18 +114,19 @@ public partial class ForgeViewerView : UserControl
         // view filter), so re-enumerate. Suppressed during ctor population.
         if (_suppressFilterEvent) return;
         if (!BtnScan.IsEnabled) { _rescanPending = true; return; }
-        RunForgeScan();
+        _ = RunForgeScanAsync();
     }
 
-    private async void RunForgeScan()
+    private async System.Threading.Tasks.Task RunForgeScanAsync(Modinator.MainWindow? host = null, bool silent = false)
     {
         // Re-entrancy guard: the Source combo's SelectionChanged also calls
         // this, and it stays enabled during the multi-second awaits — a
         // second concurrent scan would interleave with the first.
         if (!BtnScan.IsEnabled) return;
-        // Attach on the UI thread (may show the choose-process dialog).
-        if (!Base.OpenProcess()) return;
-        if (Window.GetWindow(this) is not Modinator.MainWindow mw) return;
+        // Attach on the UI thread (may show the choose-process dialog unless silent).
+        if (!Base.OpenProcess(notify: !silent)) return;
+        Modinator.MainWindow? mw = host ?? Window.GetWindow(this) as Modinator.MainWindow;
+        if (mw == null) return;
 
         var mode = (CboSource.SelectedItem as SourceEntry)?.Mode ?? SourceMode.Forge;
         BtnScan.IsEnabled = false;
@@ -232,7 +236,7 @@ public partial class ForgeViewerView : UserControl
             if (_rescanPending)
             {
                 _rescanPending = false;
-                RunForgeScan();
+                _ = RunForgeScanAsync(host);
             }
         }
     }

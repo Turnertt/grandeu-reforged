@@ -17,7 +17,161 @@
         <!-- Mode accent strip -->
         <Border Grid.Row="0" Background="{StaticResource AccentBrush}" />
 
+        <!-- ── Mode 1: Template Library ── -->
         <views:ItemBrowser x:Name="Browser" Grid.Row="1" />
+
+        <!-- ── Mode 2: Template Creator (Forge | Players & Floor | Import) ── -->
+        <DockPanel x:Name="CreatorPanel" Grid.Row="1" Visibility="Collapsed">
+            <!-- Sub-tab switcher -->
+            <Border x:Name="CreatorTabsBar"
+                    DockPanel.Dock="Top"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="16,8">
+                <DockPanel>
+                    <TextBlock Text="SOURCE"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextMutedBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0"
+                               DockPanel.Dock="Left" />
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="TabCreatorSession"
+                                     Style="{StaticResource TabButton}"
+                                     GroupName="TemplateCreatorSubTabs"
+                                     Content="Players &amp; Floor"
+                                     Tag="&#xE716;"
+                                     IsChecked="True"
+                                     Checked="CreatorTab_Checked"
+                                     ToolTip="Gear worn by everyone in this game, and items lying on the floor." />
+                        <RadioButton x:Name="TabCreatorForge"
+                                     Style="{StaticResource TabButton}"
+                                     GroupName="TemplateCreatorSubTabs"
+                                     Content="Forge"
+                                     Tag="&#xE71C;"
+                                     Checked="CreatorTab_Checked"
+                                     ToolTip="Your item box and the gear equipped on your heroes." />
+                        <RadioButton x:Name="TabCreatorImport"
+                                     Style="{StaticResource TabButton}"
+                                     GroupName="TemplateCreatorSubTabs"
+                                     Content="Import"
+                                     Tag="&#xE896;"
+                                     Checked="CreatorTab_Checked"
+                                     ToolTip="Import shared .json templates or template packs from disk." />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Bottom action bar (shown for Forge and Players & Floor) -->
+            <Border x:Name="CreatorActionBar"
+                    DockPanel.Dock="Bottom"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="16,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="LblCreatorPrompt"
+                               Text="The item is only read and saved to your template library."
+                               Foreground="{StaticResource TextMutedBrush}"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0" />
+                    <Button x:Name="BtnCreatorAdd"
+                            Grid.Column="1"
+                            Content="ADD AS TEMPLATE"
+                            Style="{StaticResource AccentButton}"
+                            Tag="&#xE710;"
+                            ContentTemplate="{StaticResource IconButtonContent}"
+                            Padding="16,7"
+                            Height="32"
+                            IsEnabled="False"
+                            ToolTip="Save a read-only snapshot of the selected item into your Template Library."
+                            Click="BtnCreatorAdd_Click" />
+                </Grid>
+            </Border>
+
+            <!-- Creator body -->
+            <Grid x:Name="CreatorBodyGrid">
+                <views:ItemBrowser x:Name="CreatorSessionBrowser" />
+                <views:ItemBrowser x:Name="CreatorForgeBrowser" Visibility="Collapsed" />
+
+                <!-- Import tab: dedicated drop zone + file picker -->
+                <Grid x:Name="CreatorImportPanel" Visibility="Collapsed" Margin="24">
+                    <Border x:Name="ImportDropCard"
+                            MaxWidth="560"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Padding="44,36"
+                            CornerRadius="12"
+                            Background="{StaticResource SurfaceBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="2">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Width="64" Height="64"
+                                    CornerRadius="16"
+                                    Background="{StaticResource AccentSubtleBrush}"
+                                    BorderBrush="{StaticResource AccentBrush}"
+                                    BorderThickness="1"
+                                    HorizontalAlignment="Center">
+                                <TextBlock Text="&#xE896;"
+                                           FontFamily="Segoe MDL2 Assets"
+                                           FontSize="28"
+                                           Foreground="{StaticResource AccentBrush}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Border>
+
+                            <TextBlock Text="Import Templates"
+                                       FontSize="18"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,16,0,0" />
+                            <TextBlock Text="Drag and drop .json template files anywhere here, or browse your computer."
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,6,0,0" />
+                            <TextBlock Text="Supports both single exported templates and full template packs. Every file is schema-validated before saving."
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,6,0,0" />
+
+                            <Button Content="SELECT .JSON FILE(S)…"
+                                    Style="{StaticResource AccentButton}"
+                                    Tag="&#xE8E5;"
+                                    ContentTemplate="{StaticResource IconButtonContent}"
+                                    Padding="18,9"
+                                    Height="36"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,22,0,0"
+                                    ToolTip="Browse for one or more exported .json template files or packs to import."
+                                    Click="BtnSelectImportFiles_Click" />
+
+                            <TextBlock x:Name="LblImportStatus"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,14,0,0"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </DockPanel>
 
         <!-- Drag-and-drop overlay for importing .json templates / packs -->
         <Border x:Name="DropOverlay"

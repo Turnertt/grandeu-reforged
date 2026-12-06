@@ -14,6 +14,7 @@ public partial class MainWindow : Window
 {
     private DispatcherTimer _timer = null!;
     private Button? _activeNavButton;
+    private string _currentNavTag = "Home";
     private Base.Genus _currentGenus = Base.Genus.None;
     private ObservableCollection<TrackedItem> _trackedItems = new();
 
@@ -35,11 +36,22 @@ public partial class MainWindow : Window
 
     // Title bar quick toggles (built in code so they can be injected into the
     // per-window slot on ModernWindowStyle without tripping XAML's root-content rules).
+    internal Button BtnWalkthroughHelp { get; private set; } = null!;
     internal ToggleButton TbAlwaysOnTop { get; private set; } = null!;
     internal ToggleButton TbAutoKill { get; private set; } = null!;
     internal ToggleButton TbSimulateG { get; private set; } = null!;
     internal ToggleButton TbUnlimitedMana { get; private set; } = null!;
     internal ToggleButton TbMaxTowerUnits { get; private set; } = null!;
+
+    internal IReadOnlyList<(FrameworkElement Button, string Label)> GetTitleBarCalloutTargets() => new (FrameworkElement, string)[]
+    {
+        (BtnWalkthroughHelp, "Help"),
+        (TbAlwaysOnTop,      "On Top"),
+        (TbAutoKill,         "Auto-Kill"),
+        (TbSimulateG,        "Auto-G"),
+        (TbUnlimitedMana,    "Mana"),
+        (TbMaxTowerUnits,    "Towers"),
+    };
 
     public MainWindow()
     {
@@ -48,7 +60,14 @@ public partial class MainWindow : Window
         Tunables.EnsureLoaded();   // optional offline override file (idempotent)
         Hotkeys = HotkeyConfig.Load();
         Loaded += MainWindow_Loaded;
+        PreviewKeyDown += MainWindow_PreviewKeyDown;
         Closed += (_, _) => _hotkeyMgr?.Dispose();
+    }
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (TourOverlay.IsActive && TourOverlay.HandleKeyDown(e.Key))
+            e.Handled = true;
     }
 
     private UIElement BuildTitleBarToggles()
@@ -106,6 +125,30 @@ public partial class MainWindow : Window
         TbMaxTowerUnits.Checked += TbMaxTowerUnits_Toggled;
         TbMaxTowerUnits.Unchecked += TbMaxTowerUnits_Toggled;
 
+        BtnWalkthroughHelp = new Button
+        {
+            Style = (Style)FindResource("TitleBarButton"),
+            Width = 34,
+            Content = new TextBlock
+            {
+                Text = "\uE897",
+                FontFamily = new System.Windows.Media.FontFamily("Segoe MDL2 Assets"),
+                FontSize = 12,
+                Foreground = (System.Windows.Media.Brush)FindResource("TextSecondaryBrush"),
+            },
+            ToolTip = "Walkthrough — step-by-step guide for this tab",
+        };
+        BtnWalkthroughHelp.Click += (_, _) => StartCurrentTabWalkthrough();
+
+        var helpSep = new Border
+        {
+            Width = 1,
+            Height = 14,
+            Background = (System.Windows.Media.Brush)FindResource("BorderBrush"),
+            Margin = new Thickness(4, 0, 6, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
         var separator = new Border
         {
             Width = 1,
@@ -116,6 +159,8 @@ public partial class MainWindow : Window
         };
 
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(BtnWalkthroughHelp);
+        panel.Children.Add(helpSep);
         panel.Children.Add(TbAlwaysOnTop);
         panel.Children.Add(TbAutoKill);
         panel.Children.Add(TbSimulateG);
@@ -177,6 +222,30 @@ public partial class MainWindow : Window
         // backup, so this is a no-op when nothing changed). Off the UI thread
         // — it touches the filesystem and the registry, never the game.
         _ = System.Threading.Tasks.Task.Run(SaveBackup.OnStartup);
+
+        // If DD1 is already open at launch, pre-scan Hero Viewer and Forge
+        // Viewer in the background so both tabs are ready immediately.
+        _ = AutoScanOnStartupAsync();
+    }
+
+    private async System.Threading.Tasks.Task AutoScanOnStartupAsync()
+    {
+        try
+        {
+            // Yield once so the Home screen paints immediately before attaching.
+            await System.Threading.Tasks.Task.Yield();
+            if (!Base.OpenProcess(notify: false)) return;
+
+            var heroView  = _heroViewerView  ??= new Views.HeroViewerView();
+            var forgeView = _forgeViewerView ??= new Views.ForgeViewerView();
+
+            // Hero Viewer first (fast, also warms HeroManager / reflection),
+            // then Forge Viewer so they don't contend on the scan gate.
+            await heroView.AutoScanAsync(this);
+            if (!IsLoaded) return;
+            await forgeView.AutoScanAsync(this);
+        }
+        catch { }
     }
 
     // Called on startup AND whenever the user rebinds a combo in SettingsView.
@@ -352,6 +421,7 @@ public partial class MainWindow : Window
             "HeroViewer" => BtnHeroViewer,
             "ItemDupe" => BtnItemDupe,
             "Templates" => BtnTemplates,
+            "TemplateCreator" => BtnTemplateCreator,
             "Settings" => BtnSettings,
             _ => null,
         };
@@ -374,6 +444,9 @@ public partial class MainWindow : Window
         };
         StatusText.Text = view;
 
+        _currentNavTag = view;
+        TourOverlay.Dismiss();
+
         ContentArea.Content = view switch
         {
             "ItemSearch" => _itemSearchView ??= new Views.ItemSearchView(),
@@ -382,12 +455,15 @@ public partial class MainWindow : Window
             "ForgeViewer" => _forgeViewerView ??= new Views.ForgeViewerView(),
             "HeroViewer" => _heroViewerView ??= new Views.HeroViewerView(),
             "ItemDupe" => _itemDupeView ??= new Views.ItemDupeView(),
-            "Templates" => _templatesView ??= new Views.TemplatesView(),
+            "Templates" => ShowTemplatesSection(creator: false),
+            "TemplateCreator" => ShowTemplatesSection(creator: true),
             "Settings" => new Views.SettingsView(), // fresh so it re-syncs state each time
             _ => null,
         };
 
         UpdatePanelVisibility();
+        UpdateWalkthroughHelpButton();
+        MaybeStartTourForNav(view);
     }
 
     // Templates tab → Item Dupe with that template already set as the source.
@@ -397,14 +473,105 @@ public partial class MainWindow : Window
         _itemDupeView?.UseTemplate(template);
     }
 
+    private Views.TemplatesView ShowTemplatesSection(bool creator)
+    {
+        var v = _templatesView ??= new Views.TemplatesView();
+        v.SetMode(creator);
+        return v;
+    }
+
     private void ShowHome()
     {
         SetActiveNavButton(null);
+        _currentNavTag = "Home";
         _currentGenus = Base.Genus.None;
         _lastContentBeforeEditor = null;
+        TourOverlay.Dismiss();
         StatusText.Text = "Home";
         ContentArea.Content = _welcomeView ??= new Views.WelcomeView();
         UpdatePanelVisibility();
+        UpdateWalkthroughHelpButton();
+        MaybeStartTourForNav("Home");
+    }
+
+    private void UpdateWalkthroughHelpButton()
+    {
+        if (BtnWalkthroughHelp == null) return;
+        bool hasTour = _lastContentBeforeEditor == null
+            && Views.TourDefinitions.TourIdForNav(_currentNavTag) != null;
+        BtnWalkthroughHelp.IsEnabled = hasTour;
+        BtnWalkthroughHelp.Opacity = hasTour ? 1.0 : 0.35;
+        BtnWalkthroughHelp.ToolTip = hasTour
+            ? "Walkthrough — step-by-step guide for this tab"
+            : "No walkthrough on this screen";
+    }
+
+    // ── Interactive walkthroughs ────────────────────────────────────
+
+    private int _tourLaunchVersion;
+
+    private void MaybeStartTourForNav(string navTag)
+    {
+        _tourLaunchVersion++;
+        if (!Prefs.Current.TutorialsEnabled) return;
+        string? tourId = Views.TourDefinitions.TourIdForNav(navTag);
+        if (tourId == null || Prefs.Current.CompletedTours.Contains(tourId)) return;
+
+        int delayMs = navTag == "Home" ? 650 : 300;
+        LaunchTourWhenReady(tourId, expectedNavTag: navTag, delayMs: delayMs);
+    }
+
+    public void StartCurrentTabWalkthrough()
+    {
+        _tourLaunchVersion++;
+        string? tourId = Views.TourDefinitions.TourIdForNav(_currentNavTag);
+        if (tourId == null)
+        {
+            Views.Toast.Show("No walkthrough is available for this screen.", Views.ToastKind.Info, "Walkthrough");
+            return;
+        }
+        LaunchTourWhenReady(tourId, expectedNavTag: _currentNavTag, delayMs: 0);
+    }
+
+    public void ReplayTour(string tourId)
+    {
+        _tourLaunchVersion++;
+        var tour = Views.TourDefinitions.FindById(tourId);
+        if (tour == null) return;
+
+        if (tour.NavTag == "Home")
+            ShowHome();
+        else
+            NavigateToView(tour.NavTag);
+
+        _tourLaunchVersion++;
+        LaunchTourWhenReady(tour.Id, expectedNavTag: tour.NavTag, delayMs: 0);
+    }
+
+    private async void LaunchTourWhenReady(string tourId, string expectedNavTag, int delayMs)
+    {
+        var tour = Views.TourDefinitions.FindById(tourId);
+        if (tour == null) return;
+
+        int version = _tourLaunchVersion;
+        if (delayMs > 0)
+            await System.Threading.Tasks.Task.Delay(delayMs);
+
+        await Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (!IsLoaded || _tourLaunchVersion != version || _currentNavTag != expectedNavTag) return;
+            TourOverlay.StartTour(
+                tour,
+                windowScope: this,
+                viewScope: ContentArea.Content as FrameworkElement,
+                onFinished: (finishedId, _) =>
+                {
+                    if (Prefs.Current.CompletedTours.Add(finishedId))
+                        Prefs.Current.Save();
+                    if (ContentArea.Content is Views.SettingsView sv)
+                        sv.SyncFromState();
+                });
+        }));
     }
 
     // Results list (sidebar) + Tracked Items panel (bottom of main content)
@@ -462,6 +629,7 @@ public partial class MainWindow : Window
         {
             ContentArea.Content = _lastContentBeforeEditor;
             _lastContentBeforeEditor = null;
+            UpdateWalkthroughHelpButton();
         }
         else
         {
@@ -495,6 +663,8 @@ public partial class MainWindow : Window
             Base.Genus.Tower => new Views.TowerEditView(address, name),
             _ => null
         };
+        TourOverlay.Dismiss();
+        UpdateWalkthroughHelpButton();
     }
 
     // ── Options (called from SettingsView and title bar toggles) ────

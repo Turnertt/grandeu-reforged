@@ -35,6 +35,11 @@ public sealed class Prefs
     // the exe file, never game memory. Bookkeeping only — nothing keys off it.
     public string? LastGameBuild { get; set; }
 
+    // Interactive walkthroughs: auto-start the first time the user opens a tab.
+    // CompletedTours holds the tour IDs already finished or dismissed.
+    public bool TutorialsEnabled { get; set; } = true;
+    public HashSet<string> CompletedTours { get; set; } = new();
+
     public static string FilePath =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

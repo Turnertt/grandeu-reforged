@@ -1,0 +1,199 @@
+<UserControl x:Class="Modinator.Views.WalkthroughOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Visibility="Collapsed"
+             Focusable="True">
+    <Grid x:Name="RootGrid"
+          Background="Transparent"
+          Opacity="0"
+          SizeChanged="RootGrid_SizeChanged">
+
+        <!-- Dimmed backdrop with dynamic rounded-rectangle cutout -->
+        <Path x:Name="BackdropPath"
+              Fill="#C20C0E12"
+              IsHitTestVisible="True" />
+
+        <!-- Positioned layer for spotlight ring and callout card -->
+        <Canvas x:Name="OverlayCanvas">
+            <!-- Spotlight highlight ring around the active control -->
+            <Border x:Name="SpotlightRing"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed"
+                    Background="Transparent"
+                    BorderBrush="{StaticResource AccentBrush}"
+                    BorderThickness="2.5"
+                    CornerRadius="8">
+                <Border.Effect>
+                    <DropShadowEffect Color="#5865F2"
+                                      BlurRadius="18"
+                                      ShadowDepth="0"
+                                      Opacity="0.8" />
+                </Border.Effect>
+            </Border>
+
+            <!-- Per-button callout pills pointing up to each title-bar control -->
+            <Canvas x:Name="TitleBarCalloutsLayer"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+                <Canvas.RenderTransform>
+                    <TranslateTransform x:Name="PointerShift" Y="0" />
+                </Canvas.RenderTransform>
+            </Canvas>
+
+            <!-- Callout card -->
+            <Border x:Name="CalloutCard"
+                    Width="350"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="18,15">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="CardShift" Y="0" />
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000"
+                                      BlurRadius="24"
+                                      ShadowDepth="6"
+                                      Opacity="0.55" />
+                </Border.Effect>
+
+                <StackPanel>
+                    <!-- Header: badge + step counter + close -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Background="{StaticResource AccentSubtleBrush}"
+                                BorderBrush="{StaticResource AccentBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="8,3"
+                                VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtTourBadge"
+                                       Text="WALKTHROUGH"
+                                       Foreground="{StaticResource AccentBrush}"
+                                       FontSize="10"
+                                       FontWeight="Bold" />
+                        </Border>
+
+                        <TextBlock x:Name="TxtStepCounter"
+                                   Grid.Column="1"
+                                   Text="1 / 3"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   FontSize="11"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   Margin="8,0,8,0" />
+
+                        <Button x:Name="BtnClose"
+                                Grid.Column="2"
+                                Style="{StaticResource GhostButton}"
+                                Width="24" Height="24"
+                                Padding="0"
+                                ToolTip="Close walkthrough (Esc)"
+                                Click="BtnSkip_Click">
+                            <TextBlock Text="&#xE711;"
+                                       FontFamily="Segoe MDL2 Assets"
+                                       FontSize="10" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Title -->
+                    <TextBlock x:Name="TxtTitle"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               FontSize="14.5"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap" />
+
+                    <!-- Body -->
+                    <TextBlock x:Name="TxtBody"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="12"
+                               LineHeight="18"
+                               TextWrapping="Wrap"
+                               Margin="0,6,0,0" />
+
+                    <!-- Optional tip pill -->
+                    <Border x:Name="TipBorder"
+                            Visibility="Collapsed"
+                            Background="{StaticResource SurfaceLightBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,7"
+                            Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="&#xE946;"
+                                       FontFamily="Segoe MDL2 Assets"
+                                       FontSize="11"
+                                       Foreground="{StaticResource AccentBrush}"
+                                       Margin="0,2,8,0"
+                                       VerticalAlignment="Top" />
+                            <TextBlock x:Name="TxtTip"
+                                       Grid.Column="1"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       FontSize="11"
+                                       LineHeight="16"
+                                       TextWrapping="Wrap" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Progress dots + action buttons -->
+                    <Grid Margin="0,15,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button x:Name="BtnSkip"
+                                Grid.Column="0"
+                                Style="{StaticResource GhostButton}"
+                                Content="SKIP"
+                                Padding="10,6"
+                                Height="30"
+                                FontSize="11"
+                                ToolTip="Dismiss this walkthrough (Esc)"
+                                Click="BtnSkip_Click" />
+
+                        <StackPanel x:Name="DotsPanel"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+
+                        <StackPanel Grid.Column="2"
+                                    Orientation="Horizontal">
+                            <Button x:Name="BtnBack"
+                                    Content="BACK"
+                                    Padding="12,6"
+                                    Height="30"
+                                    FontSize="11"
+                                    Margin="0,0,6,0"
+                                    ToolTip="Previous step (Left Arrow)"
+                                    Click="BtnBack_Click" />
+                            <Button x:Name="BtnNext"
+                                    Style="{StaticResource AccentButton}"
+                                    Content="NEXT"
+                                    Padding="14,6"
+                                    Height="30"
+                                    FontSize="11"
+                                    ToolTip="Next step (Enter or Right Arrow)"
+                                    Click="BtnNext_Click" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Canvas>
+    </Grid>
+</UserControl>

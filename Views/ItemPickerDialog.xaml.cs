@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -43,7 +44,7 @@ public partial class ItemPickerDialog : Window
     internal ItemTemplate? PickedTemplate { get; private set; }
     internal MultiplayerItem? PickedRemote { get; private set; }
 
-    private sealed record SessionRead(List<ItemCardData> Cards, List<MultiplayerItem> Floor, string Note);
+    internal sealed record SessionRead(List<ItemCardData> Cards, List<HeroCardData> Players, List<MultiplayerItem> Floor, string Note);
 
     // source: what the dupe source is, to rank targets (target picker only).
     internal ItemPickerDialog(MainWindow main, Mode mode, int excludeAddress, DupeSourceShape? source = null)
@@ -262,14 +263,14 @@ public partial class ItemPickerDialog : Window
                 SessionBrowser.SetProgress(p.Fraction);
             });
             var read = await Task.Run(() => _main.ReadForDupe(
-                world => ReadSession(world, known, progress, _cancel.Token), discoverWorld: loud));
+                world => ReadSession(world, known, progress, _cancel.Token, _excludeAddress), discoverWorld: loud));
             if (_closed) return;
             _floorKnown = read.Floor;
             string keys = string.Join("|", read.Cards.Select(c => c.Key).OrderBy(k => k, StringComparer.Ordinal));
             if (loud || keys != _sessionKeys)
             {
                 _sessionKeys = keys;
-                SessionBrowser.SetItems(read.Cards, read.Note, keepView: true);
+                SessionBrowser.SetItems(read.Cards, read.Note, keepView: true, players: read.Players);
             }
         }
         catch (OperationCanceledException) { }
@@ -297,8 +298,9 @@ public partial class ItemPickerDialog : Window
     // Worker thread, inside MainWindow's scan gate. Equipped gear of every
     // player in the game plus the floor drops, as one list. A floor failure
     // (not in a level yet) still leaves the player gear usable.
-    private SessionRead ReadSession(int world, List<MultiplayerItem>? knownFloor,
-                                    IProgress<ScanProgress> progress, CancellationToken cancel)
+    internal static SessionRead ReadSession(int world, List<MultiplayerItem>? knownFloor,
+                                            IProgress<ScanProgress> progress, CancellationToken cancel,
+                                            int excludeAddress = 0)
     {
         LayoutRegistry.Ensure();
         var players = MultiplayerEquipment.Read(world, cancel);
@@ -314,28 +316,120 @@ public partial class ItemPickerDialog : Window
         catch (Exception ex) { notes.Add("floor items unavailable: " + ex.Message); }
 
         var cards = new List<ItemCardData>(players.Items.Count + floor.Count);
+        var playerSlots = new Dictionary<(int Pri, int Hero), (string PlayerName, string HeroName, List<HeroEquippedSlot> Slots)>();
+        var playerOrder = new List<(int Pri, int Hero)>();
         int unreadable = players.Unavailable;
         foreach (var item in players.Items.Concat(floor))
         {
             cancel.ThrowIfCancellationRequested();
-            if (item.Address == _excludeAddress) continue;
+            if (item.Address == excludeAddress) continue;
             try
             {
                 var card = ItemCardData.ReadLive(item.Address);
                 card.Key = item.Key;
                 card.Payload = item;
-                card.Source = item.Floor != null ? "Floor" : item.Player;
+                card.Source = item.Floor != null ? "Floor" : "Players";
                 card.Footer = item.SourceDescription;
                 card.SearchText = ItemCard.SearchText(card, null) + " " + item.Player + " " + item.HeroName +
                                   (item.Floor != null ? " floor" : "");
                 cards.Add(card);
+
+                if (item.Floor == null)
+                {
+                    var pKey = (item.Pri, item.Hero);
+                    if (!playerSlots.TryGetValue(pKey, out var entry))
+                    {
+                        entry = (item.Player, item.HeroName, new List<HeroEquippedSlot>());
+                        playerSlots[pKey] = entry;
+                        playerOrder.Add(pKey);
+                    }
+                    entry.Slots.Add(new HeroEquippedSlot
+                    {
+                        Address = card.Address,
+                        User = card.User,
+                        Name = string.IsNullOrWhiteSpace(card.Name)
+                            ? QualityDisplay.Name(card.User.Quality2) + " " + ForgeViewerView.TypeLabel(card.User.EquipmentType)
+                            : card.Name,
+                        Icon = card.Icon,
+                        CardData = card
+                    });
+                }
             }
             catch { unreadable++; }
         }
+
+        // Build Hero-Viewer-style player cards for each player in the lobby.
+        var playerCards = new List<HeroCardData>(playerOrder.Count);
+        foreach (var pKey in playerOrder)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var (playerName, heroName, slots) = playerSlots[pKey];
+            var hc = ReadPlayerHeroCard(pKey.Pri, pKey.Hero, playerName, heroName, slots);
+            if (hc != null) playerCards.Add(hc);
+        }
+
         if (unreadable > 0) notes.Add(unreadable + " unreadable");
         string note = Count(players.Players, "player") + "  ·  " + Count(floor.Count, "floor item") +
                       (notes.Count > 0 ? "  ·  " + string.Join("  ·  ", notes) : "");
-        return new SessionRead(cards, floor, note);
+        return new SessionRead(cards, playerCards, floor, note);
+    }
+
+    private static HeroCardData? ReadPlayerHeroCard(int pri, int hero, string playerName, string heroName,
+                                                    List<HeroEquippedSlot> rawSlots)
+    {
+        HeroNative native = default;
+        HeroUser u = new();
+        string className = "Hero";
+        HeroPortraitSpec? portrait = null;
+        int heldAddr = 0;
+        int nativeAddr = 0;
+        try
+        {
+            var f = HeroFields.Of(hero);
+            nativeAddr = hero + f.Native;
+            int size = Marshal.SizeOf(typeof(HeroNative));
+            native = Base.Push<HeroNative>(Base.Instance.ReadMemory(nativeAddr, size));
+            u = Base.HeroToUser(native);
+
+            className = GameChain.ReadFString(hero + f.ClassDisplayName);
+            if (string.IsNullOrWhiteSpace(className))
+            {
+                int tmpl = GameChain.RdPtr(hero + f.Template);
+                if (GameChain.IsGamePtr(tmpl))
+                    className = GameChain.ReadFString(tmpl + f.ClassDisplayName);
+            }
+            if (string.IsNullOrWhiteSpace(className)) className = "Hero";
+
+            portrait = HeroPortraitSpec.FromLive(hero, native);
+            int heldHe = GameChain.RdPtr(hero + f.Weapon);
+            if (GameChain.IsGamePtr(heldHe)) heldAddr = unchecked(heldHe + 0x38);
+        }
+        catch { }
+
+        var slots = rawSlots.Select(s => new HeroEquippedSlot
+        {
+            Address = s.Address,
+            User = s.User,
+            Name = s.Name,
+            Icon = s.Icon,
+            Held = heldAddr != 0 && s.Address == heldAddr,
+            CardData = s.CardData
+        }).ToList();
+
+        return new HeroCardData
+        {
+            Pri = pri,
+            HeroAddress = hero,
+            NativeAddress = nativeAddr,
+            PlayerName = string.IsNullOrWhiteSpace(playerName) ? null : playerName,
+            HeroName = string.IsNullOrWhiteSpace(heroName) ? "(unnamed hero)" : heroName,
+            ClassName = className,
+            Level = native.Level,
+            MaxLevel = native.MaxLevel,
+            User = u,
+            Portrait = portrait,
+            Equipped = slots
+        };
     }
 
     private static string Count(int n, string noun) => n + " " + noun + (n == 1 ? "" : "s");

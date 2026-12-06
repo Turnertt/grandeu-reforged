@@ -20,6 +20,8 @@ public partial class ItemBrowser : UserControl
 
     private List<ItemCardData> _all = new();
     private List<ItemCardData> _visible = new();
+    private List<HeroCardData> _players = new();
+    private readonly Dictionary<string, Action<bool>> _tileSelectionSetters = new(StringComparer.Ordinal);
     private int _page;
     private bool _suppress;
     private string? _selectedKey;
@@ -53,6 +55,8 @@ public partial class ItemBrowser : UserControl
     // Host buttons go here (right side of the command bar).
     internal Panel Actions => ActionsHost;
 
+    internal bool HasItems => _all.Count > 0;
+
     internal ItemCardData? Selected
         => _selectedKey == null ? null : _all.FirstOrDefault(i => i.Key == _selectedKey);
 
@@ -84,9 +88,14 @@ public partial class ItemBrowser : UserControl
     // Replaces the list. The selection survives when its key is still
     // present; keepView also keeps the page and the scroll position (live
     // refreshes must not yank the list around under the user).
-    internal void SetItems(IReadOnlyList<ItemCardData> items, string note = "", bool keepView = false)
+    // When `players` is supplied (Players & Floor tab), player items render
+    // as Hero-Viewer-style player cards with clickable paper-doll slots
+    // instead of a flat list of item cards.
+    internal void SetItems(IReadOnlyList<ItemCardData> items, string note = "", bool keepView = false,
+                           IReadOnlyList<HeroCardData>? players = null)
     {
         _all = items.ToList();
+        _players = players?.ToList() ?? new();
         _note = note ?? "";
         string? before = _selectedKey;
         if (_selectedKey != null && !_all.Any(i => i.Key == _selectedKey)) _selectedKey = null;
@@ -122,7 +131,12 @@ public partial class ItemBrowser : UserControl
     internal void Select(string? key)
     {
         if (key == _selectedKey) return;
+        string? prev = _selectedKey;
         _selectedKey = key != null && _all.Any(i => i.Key == key) ? key : null;
+        if (prev != null && _tileSelectionSetters.TryGetValue(prev, out var clearPrev))
+            clearPrev(false);
+        if (_selectedKey != null && _tileSelectionSetters.TryGetValue(_selectedKey, out var setNew))
+            setNew(true);
         foreach (var child in CardPanel.Children)
             if (child is Border card && card.Tag is ItemCardData d)
                 ItemCard.SetSelected(card, d.Key == _selectedKey);
@@ -210,8 +224,16 @@ public partial class ItemBrowser : UserControl
     private void PopulateCards(bool scrollToTop)
     {
         CardPanel.Children.Clear();
+        _tileSelectionSetters.Clear();
 
         _visible = GetFilteredItems();
+
+        if (_players.Count > 0)
+        {
+            PopulatePlayerAndFloorCards(scrollToTop);
+            return;
+        }
+
         int totalPages = Math.Max(1, (_visible.Count + PageSize - 1) / PageSize);
         if (_page >= totalPages) _page = totalPages - 1;
         if (_page < 0) _page = 0;
@@ -228,6 +250,102 @@ public partial class ItemBrowser : UserControl
         LblPage.Text = "Page " + (_page + 1) + " / " + totalPages;
 
         LblStatus.Text = "Showing " + (end - start) + " of " + _visible.Count
+                       + (_visible.Count != _all.Count ? " filtered" : "")
+                       + (_note.Length > 0 ? "  —  " + _note : "");
+        UpdateEmptyState();
+    }
+
+    private void PopulatePlayerAndFloorCards(bool scrollToTop)
+    {
+        var visibleKeys = new HashSet<string>(_visible.Select(v => v.Key), StringComparer.Ordinal);
+        bool hasSubFilter = (CboType.SelectedItem is ItemCard.TypeEntry t && !t.IsAll)
+                         || !string.IsNullOrWhiteSpace(TxtSearch.Text);
+        string selectedSource = (CboSource.SelectedItem as FacetEntry)?.Value ?? AllEntry;
+        bool showPlayers = selectedSource == AllEntry || selectedSource == "Players";
+
+        var floorItems = _visible.Where(v => v.Source != "Players").ToList();
+        var matchingPlayers = new List<HeroCardData>();
+        if (showPlayers)
+        {
+            foreach (var p in _players)
+            {
+                if (!p.Equipped.Any(s => s.SelectionKey != null && visibleKeys.Contains(s.SelectionKey)))
+                    continue;
+                if (hasSubFilter)
+                {
+                    var slots = p.Equipped.Select(s => new HeroEquippedSlot
+                    {
+                        Address = s.Address,
+                        User = s.User,
+                        Name = s.Name,
+                        Icon = s.Icon,
+                        Held = s.Held,
+                        CardData = s.CardData,
+                        Dimmed = s.SelectionKey == null || !visibleKeys.Contains(s.SelectionKey)
+                    }).ToList();
+                    matchingPlayers.Add(new HeroCardData
+                    {
+                        Pri = p.Pri,
+                        HeroAddress = p.HeroAddress,
+                        NativeAddress = p.NativeAddress,
+                        PlayerName = p.PlayerName,
+                        HeroName = p.HeroName,
+                        ClassName = p.ClassName,
+                        Level = p.Level,
+                        MaxLevel = p.MaxLevel,
+                        User = p.User,
+                        Portrait = p.Portrait,
+                        Equipped = slots
+                    });
+                }
+                else
+                {
+                    matchingPlayers.Add(p);
+                }
+            }
+        }
+
+        int totalFloorPages = Math.Max(1, (floorItems.Count + PageSize - 1) / PageSize);
+        if (_page >= totalFloorPages) _page = totalFloorPages - 1;
+        if (_page < 0) _page = 0;
+
+        // Player cards sit at the top of page 1 (typically 1-4 players in a lobby).
+        if (_page == 0)
+        {
+            foreach (var p in matchingPlayers)
+            {
+                var card = HeroCardBuilder.Build(
+                    this,
+                    p,
+                    headerHint: "Click an item to select  ·  double-click to use",
+                    slotTooltipHint: "Click to select  ·  double-click to use",
+                    onSlotClick: slot => { if (slot.SelectionKey != null) Select(slot.SelectionKey); },
+                    onSlotDoubleClick: slot =>
+                    {
+                        if (slot.CardData != null)
+                        {
+                            Select(slot.CardData.Key);
+                            Activated?.Invoke(slot.CardData);
+                        }
+                    },
+                    selectedKey: _selectedKey,
+                    registerSelection: (k, setter) => _tileSelectionSetters[k] = setter);
+                CardPanel.Children.Add(card);
+            }
+        }
+
+        int start = _page * PageSize;
+        int end = Math.Min(start + PageSize, floorItems.Count);
+        for (int i = start; i < end; i++)
+            CardPanel.Children.Add(CreateCard(floorItems[i]));
+
+        if (scrollToTop) CardScroller.ScrollToTop();
+
+        BtnPrev.IsEnabled = _page > 0;
+        BtnNext.IsEnabled = _page < totalFloorPages - 1;
+        LblPage.Text = "Page " + (_page + 1) + " / " + totalFloorPages;
+
+        LblStatus.Text = "Showing " + _visible.Count + " item" + (_visible.Count == 1 ? "" : "s")
                        + (_visible.Count != _all.Count ? " filtered" : "")
                        + (_note.Length > 0 ? "  —  " + _note : "");
         UpdateEmptyState();

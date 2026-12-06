@@ -2,43 +2,62 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Input;
-using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace Modinator.Views;
 
-// The template library as a tab: saved items drawn as Forge-style cards.
-// Browsing, editing and deleting work offline (no attach, no game reads).
-// ADD TEMPLATE opens the Item Dupe source picker without its Templates tab
-// (Forge / Players & Floor) and saves the picked item; templates can also be added from a Forge
-// Viewer card, the item editor, or the source / target cards in Item Dupe.
-// USE IN DUPE hands the selected one to the dupe tab.
-public partial class TemplatesView : UserControl
+// Templates section with two primary tabs:
+//   - Template Library: saved items drawn as Forge-style cards (offline).
+//     DUPLICATE hands the selected template to Item Dupe; ADD TEMPLATE jumps
+//     straight to the Template Creator tab.
+//   - Template Creator: embedded picker with Forge, Players & Floor (Hero-
+//     Viewer player cards + floor drops), and Import (drag-and-drop + file
+//     picker for shared .json templates / packs).
+public partial class TemplatesView : UserControl, ITourDemoHost
 {
-    private readonly Button _use, _edit, _delete, _more, _add;
+    private const int FloorRediscoverEveryTicks = 4;
+
+    private readonly Button _use, _edit, _export, _delete, _more;
     private bool _adding;
+    private bool _creatorMode;
     private int _templateCount;
+
+    // Template Creator state (lazy-loaded on first visit to each sub-tab)
+    private bool _creatorForgeLoaded, _creatorForgeBusy;
+    private bool _creatorSessionStarted, _creatorSessionBusy, _creatorSessionPending;
+    private List<MultiplayerItem> _floorKnown = new();
+    private string _sessionKeys = "";
+    private int _sessionTicks;
+    private CancellationTokenSource _creatorCancel = new();
+    private readonly DispatcherTimer _sessionTimer = new() { Interval = TimeSpan.FromSeconds(4) };
 
     public TemplatesView()
     {
         InitializeComponent();
+
+        // ── Template Library ─────────────────────────────────────
         Browser.Configure("TEMPLATES", "\uE8F1", "Search templates by name, item, or description...",
             "Click to select  ·  double-click to edit  ·  drop .json files to import",
-            "No templates yet. Press ADD TEMPLATE to save one of your items, or drop a .json template here.");
+            "No templates yet. Open Template Creator in the sidebar to save one, or drop a .json file here.");
         Browser.AddNewestSort(select: false);
 
-        _use = AddAction("USE IN DUPE", null, "Open Item Dupe with this template as the source.", Use);
+        _use = AddAction("DUPLICATE", "\uE8C8", "Open Item Dupe with this template as the source.", Use);
+        _use.Name = "BtnTplDuplicate";
         _use.Style = (Style)FindResource("AccentButton");
         _edit = AddAction("EDIT", "\uE70F", "Change the template's name, stats, colors or text.", () => Edit(duplicate: false));
+        _edit.Name = "BtnTplEdit";
+        _export = AddAction("EXPORT", "\uEDE1", "Export this template as a shareable .json file.", ExportSelected);
+        _export.Name = "BtnTplExport";
+        _export.Visibility = Visibility.Collapsed;
         _delete = AddAction("DELETE", "\uE74D", "Remove this template from the library.", Delete);
+        _delete.Name = "BtnTplDelete";
         _delete.Style = (Style)FindResource("DangerButton");
-        _add = AddAction("ADD TEMPLATE", "\uE710", "Pick one of your items, another player's gear or a floor item and save it as a template.", Add);
         _more = AddAction("MORE", null, "More template actions.", () => { });
+        _more.Name = "BtnTplMore";
         _more.Content = DropMenu.ButtonContent("MORE");
         var menu = new DropMenu(_more);
-        var duplicate = menu.Add("\uE8C8", "Duplicate template", () => Edit(duplicate: true));
+        var clone = menu.Add("\uE8C8", "Clone template", () => Edit(duplicate: true));
         var exportOne = menu.Add("\uEDE1", "Export template…", ExportSelected);
         var exportAll = menu.Add("\uE74E", "Export all templates…", ExportAll);
         menu.Add("\uE896", "Import templates…", ImportDialog);
@@ -46,18 +65,271 @@ public partial class TemplatesView : UserControl
         menu.Opening += () =>
         {
             bool hasSel = SelectedTemplate != null;
-            DropMenu.SetEnabled(duplicate, hasSel);
+            DropMenu.SetEnabled(clone, hasSel);
             DropMenu.SetEnabled(exportOne, hasSel);
             DropMenu.SetEnabled(exportAll, _templateCount > 0);
         };
 
         Browser.SelectionChanged += UpdateButtons;
         Browser.Activated += _ => Edit(duplicate: false);
+
+        // ── Template Creator browsers ────────────────────────────
+        CreatorForgeBrowser.Configure("YOUR ITEMS", "\uE71C", "Search items by name, description, or level...",
+            "Click to select  ·  double-click to add as template",
+            "No items found in your item box or on your heroes.");
+        CreatorSessionBrowser.Configure("PLAYERS & FLOOR", "\uE716", "Search items, players or heroes...",
+            "Click to select  ·  double-click to add as template  ·  new drops appear within a few seconds",
+            "No player gear or floor items found. Join a game, then press REFRESH.");
+
+        AddRefresh(CreatorForgeBrowser, "Read your item box and hero gear again.", () => LoadCreatorForge());
+        AddRefresh(CreatorSessionBrowser, "Rescan players' gear and floor items now.", () => RefreshCreatorSession(discover: true));
+
+        foreach (var b in new[] { CreatorForgeBrowser, CreatorSessionBrowser })
+        {
+            b.SelectionChanged += UpdateCreatorAddButton;
+            b.Activated += _ => CaptureSelectedCreatorItem();
+        }
+
+        _sessionTimer.Tick += (_, _) =>
+        {
+            if (!IsVisible || CreatorPanel.Visibility != Visibility.Visible ||
+                CreatorSessionBrowser.Visibility != Visibility.Visible)
+            {
+                _sessionTimer.Stop();
+                return;
+            }
+            _sessionTicks++;
+            RefreshCreatorSession(discover: _sessionTicks % FloorRediscoverEveryTicks == 0, quiet: true);
+        };
+
         // The view instance is cached by MainWindow; reload on every visit so
         // a template just added from the Forge Viewer is already here.
-        Loaded += (_, _) => Reload();
+        Loaded += (_, _) =>
+        {
+            ApplyMode();
+        };
+        Unloaded += (_, _) =>
+        {
+            _sessionTimer.Stop();
+            _creatorCancel.Cancel();
+            _creatorCancel = new CancellationTokenSource();
+        };
         UpdateButtons();
     }
+
+    // ── Sidebar mode switching (Template Library vs Template Creator) ──
+
+    internal void SetMode(bool creator)
+    {
+        _creatorMode = creator;
+        ApplyMode();
+    }
+
+    private void ApplyMode()
+    {
+        Browser.Visibility = _creatorMode ? Visibility.Collapsed : Visibility.Visible;
+        CreatorPanel.Visibility = _creatorMode ? Visibility.Visible : Visibility.Collapsed;
+        if (!_creatorMode)
+        {
+            _sessionTimer.Stop();
+            Reload();
+        }
+        else if (IsLoaded)
+        {
+            UpdateCreatorView();
+        }
+    }
+
+    private void ReturnToLibrary(Guid? select = null)
+    {
+        if (Window.GetWindow(this) is MainWindow main)
+            main.NavigateToView("Templates");
+        else
+            SetMode(false);
+        Reload(select);
+    }
+
+    private void CreatorTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        UpdateCreatorView();
+    }
+
+    private ItemBrowser? ActiveCreatorBrowser
+        => TabCreatorForge.IsChecked == true ? CreatorForgeBrowser
+         : TabCreatorSession.IsChecked == true ? CreatorSessionBrowser
+         : null;
+
+    private void UpdateCreatorView()
+    {
+        if (CreatorPanel.Visibility != Visibility.Visible)
+        {
+            _sessionTimer.Stop();
+            return;
+        }
+
+        bool isForge   = TabCreatorForge.IsChecked == true;
+        bool isSession = TabCreatorSession.IsChecked == true;
+        bool isImport  = TabCreatorImport.IsChecked == true;
+
+        CreatorForgeBrowser.Visibility   = isForge   ? Visibility.Visible : Visibility.Collapsed;
+        CreatorSessionBrowser.Visibility = isSession ? Visibility.Visible : Visibility.Collapsed;
+        CreatorImportPanel.Visibility    = isImport  ? Visibility.Visible : Visibility.Collapsed;
+        CreatorActionBar.Visibility      = isImport  ? Visibility.Collapsed : Visibility.Visible;
+
+        if (isForge && !_creatorForgeLoaded)
+        {
+            LoadCreatorForge();
+        }
+        if (isSession)
+        {
+            if (!_creatorSessionStarted)
+            {
+                _creatorSessionStarted = true;
+                RefreshCreatorSession(discover: true);
+            }
+            _sessionTimer.Start();
+        }
+        else
+        {
+            _sessionTimer.Stop();
+        }
+
+        UpdateCreatorAddButton();
+    }
+
+    private void UpdateCreatorAddButton()
+    {
+        var active = ActiveCreatorBrowser;
+        BtnCreatorAdd.IsEnabled = !_adding && active?.Selected != null;
+    }
+
+    // ── Interactive walkthrough demo (non-destructive) ───────────────
+
+    private bool _demoLibraryActive;
+    private bool _demoCreatorActive;
+
+    public void OnTourStep(string tourId, int stepIndex)
+    {
+        if (tourId == "Templates")
+        {
+            if (_templateCount == 0 && !_demoLibraryActive)
+            {
+                _demoLibraryActive = true;
+                var demo1 = MakeDemoCard("demo-tpl-1", "Obsidian Gladius (Demo)", EquipmentType.Weapon, 22, 250, 250, 420, 580, 490, 18500, "Demo template");
+                var demo2 = MakeDemoCard("demo-tpl-2", "Crystal Guardian (Demo)", EquipmentType.Familiar, 20, 180, 180, 310, 220, 540, 0, "Demo template");
+                Browser.SetItems(new[] { demo1, demo2 }, "Demo items shown for walkthrough");
+                Browser.Select(demo1.Key);
+            }
+            else if (Browser.Selected == null)
+            {
+                // Make sure action buttons light up during the tour
+                _use.IsEnabled = _edit.IsEnabled = _delete.IsEnabled = true;
+                _export.Visibility = Visibility.Visible;
+            }
+            return;
+        }
+
+        if (tourId == "TemplateCreator")
+        {
+            if (TabCreatorSession.IsChecked != true)
+                TabCreatorSession.IsChecked = true;
+
+            if (stepIndex >= 4 && !_demoCreatorActive && !CreatorSessionBrowser.HasItems)
+            {
+                _demoCreatorActive = true;
+                var swordCard = MakeDemoCard("demo-cr-sword", "Obsidian Gladius (Demo)", EquipmentType.Weapon, 22, 250, 250, 420, 580, 490, 18500, "Players");
+                var staffCard = MakeDemoCard("demo-cr-floor", "Mythical Staff (Demo)", EquipmentType.Weapon, 18, 120, 160, 190, 340, 280, 6400, "Floor");
+                var demoPlayer = new HeroCardData
+                {
+                    PlayerName = "Demo Player",
+                    HeroName = "Sir Reginald",
+                    ClassName = "Squire",
+                    Level = 100,
+                    MaxLevel = 100,
+                    User = new HeroUser
+                    {
+                        HeroHealth = 1200, HeroDamage = 1800, HeroSpeed = 400, HeroCasting = 500,
+                        TowerHealth = 1500, TowerDamage = 2100, TowerRange = 900, TowerSpeed = 1100,
+                    },
+                    Equipped = new List<HeroEquippedSlot>
+                    {
+                        new HeroEquippedSlot { Name = swordCard.Name, User = swordCard.User, CardData = swordCard, Held = true },
+                    }
+                };
+                CreatorSessionBrowser.SetItems(new[] { swordCard, staffCard }, "Demo session shown for walkthrough", players: new[] { demoPlayer });
+                CreatorSessionBrowser.Select(swordCard.Key);
+            }
+
+            if (stepIndex >= 5)
+                BtnCreatorAdd.IsEnabled = true;
+        }
+    }
+
+    public void OnTourEnd(string tourId)
+    {
+        if (_demoLibraryActive)
+        {
+            _demoLibraryActive = false;
+            Reload();
+        }
+        else if (tourId == "Templates")
+        {
+            UpdateButtons();
+        }
+
+        if (_demoCreatorActive)
+        {
+            _demoCreatorActive = false;
+            _creatorSessionStarted = false;
+            CreatorSessionBrowser.SetItems(Array.Empty<ItemCardData>());
+            UpdateCreatorAddButton();
+        }
+    }
+
+    private static ItemCardData MakeDemoCard(
+        string key, string name, EquipmentType type, int quality, int lvl, int maxLvl,
+        int heroHp, int heroDmg, int towerDmg, int wpnDmg, string source)
+    {
+        return new ItemCardData
+        {
+            Key = key,
+            Name = name,
+            BaseName = name,
+            Source = source,
+            ForgerName = "Demo",
+            Footer = "Sample item — not saved",
+            Payload = new ItemTemplate { Name = name, ItemName = name },
+            User = new ItemUser
+            {
+                EquipmentType = type,
+                Quality2 = (Quality2)quality,
+                Level = lvl,
+                MaxLevel = maxLvl,
+                HeroHealth = heroHp,
+                HeroDamage = heroDmg,
+                TowerDamage = towerDmg,
+                Damage = wpnDmg,
+            }
+        };
+    }
+
+    private void AddRefresh(ItemBrowser browser, string toolTip, Action refresh)
+    {
+        var button = new Button
+        {
+            Content = "REFRESH",
+            Tag = "\uE72C",
+            ContentTemplate = (DataTemplate)FindResource("IconButtonContent"),
+            Padding = new Thickness(14, 7, 14, 7),
+            Height = 32,
+            ToolTip = toolTip
+        };
+        button.Click += (_, _) => refresh();
+        browser.Actions.Children.Add(button);
+    }
+
+    // ── Template Library actions ─────────────────────────────────
 
     // glyph null: text only.
     private Button AddAction(string text, string? glyph, string toolTip, Action onClick)
@@ -83,7 +355,11 @@ public partial class TemplatesView : UserControl
     private ItemTemplate? SelectedTemplate => Browser.Selected?.Payload as ItemTemplate;
 
     private void UpdateButtons()
-        => _use.IsEnabled = _edit.IsEnabled = _delete.IsEnabled = SelectedTemplate != null;
+    {
+        bool hasSel = SelectedTemplate != null;
+        _use.IsEnabled = _edit.IsEnabled = _delete.IsEnabled = hasSel;
+        _export.Visibility = hasSel ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void Reload(Guid? select = null)
     {
@@ -114,13 +390,14 @@ public partial class TemplatesView : UserControl
             main.UseTemplateInDupe(entry);
     }
 
-    // Opens the template editor on a draft; a save reloads and selects it.
+    // Opens the template editor on a draft; a save switches back to the
+    // Library tab (if we came from Template Creator), reloads, and selects it.
     private void OpenEditor(ItemTemplate draft, bool isNew)
     {
         var editor = new ItemTemplateEditDialog(draft, isNew) { Owner = Window.GetWindow(this) };
         if (editor.ShowDialog() == true && editor.Saved is ItemTemplate saved)
         {
-            Reload(saved.Id);
+            ReturnToLibrary(saved.Id);
             Browser.SetMessage("Saved “" + saved.Name + "”.");
         }
     }
@@ -139,55 +416,157 @@ public partial class TemplatesView : UserControl
         catch (Exception ex) { Browser.SetMessage("Template could not be opened: " + ex.Message); }
     }
 
-    // ADD TEMPLATE: the dupe source picker (Forge / Players & Floor, no
-    // Templates tab) with a different verb. The picked item is captured
-    // under the scan gate exactly like the other "add to templates" paths.
-    //
-    // Reading the item takes a few seconds (its references are resolved by
-    // name), so the button is disabled and a moving bar shows until the
-    // editor opens; any failure is reported in a message box, never just
-    // in the status line, so a pick can't appear to "do nothing".
-    private async void Add()
+    // ── Template Creator: Forge & Players/Floor scanning ─────────
+
+    private async void LoadCreatorForge()
     {
-        if (_adding || Window.GetWindow(this) is not MainWindow main) return;
-        if (!Base.OpenProcess())
+        if (_creatorForgeBusy || Window.GetWindow(this) is not MainWindow main) return;
+        _creatorForgeBusy = true;
+        _creatorForgeLoaded = true;
+        if (!Base.OpenProcess(notify: false))
         {
-            Browser.SetMessage("Start the game first — adding a template reads an item from it.");
+            CreatorForgeBrowser.SetItems(Array.Empty<ItemCardData>());
+            CreatorForgeBrowser.SetMessage("Start Dungeon Defenders first, then press REFRESH.");
+            _creatorForgeBusy = false;
             return;
         }
-        var picker = new ItemPickerDialog(main, ItemPickerDialog.Mode.Template, excludeAddress: 0);
-        if (picker.ShowDialog() != true) return;
-        _adding = true;
-        _add.IsEnabled = false;
+        CreatorForgeBrowser.SetMessage("Reading your items…");
         try
         {
-            var remote = picker.PickedRemote;
-            int address = remote?.Address ?? picker.PickedAddress ?? 0;
+            var progress = new Progress<int>(n =>
+            {
+                if (_creatorForgeBusy && IsLoaded) CreatorForgeBrowser.SetMessage($"Reading your items… {n:N0}");
+            });
+            var scan = await Task.Run(() => ForgeViewerView.ScanForPicker(main, progress));
+            if (!IsLoaded) return;
+            CreatorForgeBrowser.SetItems(scan.items, scan.failed > 0 ? scan.failed + " unreadable (refresh)" : "", keepView: true);
+        }
+        catch (Exception ex)
+        {
+            if (!IsLoaded) return;
+            CreatorForgeBrowser.SetItems(Array.Empty<ItemCardData>());
+            CreatorForgeBrowser.SetMessage("Items not reachable — " + ex.Message);
+        }
+        finally
+        {
+            _creatorForgeBusy = false;
+            UpdateCreatorAddButton();
+        }
+    }
+
+    private async void RefreshCreatorSession(bool discover, bool quiet = false)
+    {
+        if (!IsLoaded || Window.GetWindow(this) is not MainWindow main) return;
+        if (_creatorSessionBusy)
+        {
+            if (discover && !quiet) _creatorSessionPending = true;
+            return;
+        }
+        if (!Base.OpenProcess(notify: false))
+        {
+            if (!quiet)
+            {
+                CreatorSessionBrowser.SetItems(Array.Empty<ItemCardData>());
+                CreatorSessionBrowser.SetMessage("Start Dungeon Defenders and join a game, then press REFRESH.");
+            }
+            return;
+        }
+
+        _creatorSessionBusy = true;
+        var known = discover ? null : _floorKnown.ToList();
+        var cancel = _creatorCancel.Token;
+        bool loud = discover && !quiet;
+        if (loud)
+        {
+            CreatorSessionBrowser.SetMessage("Finding player gear and floor items…");
+            CreatorSessionBrowser.SetProgress(0);
+        }
+        try
+        {
+            var progress = new Progress<ScanProgress>(p =>
+            {
+                if (!loud || !_creatorSessionBusy || !IsLoaded) return;
+                CreatorSessionBrowser.SetMessage(p.Message);
+                CreatorSessionBrowser.SetProgress(p.Fraction);
+            });
+            var read = await Task.Run(() => main.ReadForDupe(
+                world => ItemPickerDialog.ReadSession(world, known, progress, cancel), discoverWorld: loud));
+            if (!IsLoaded) return;
+            _floorKnown = read.Floor;
+            string keys = string.Join("|", read.Cards.Select(c => c.Key).OrderBy(k => k, StringComparer.Ordinal));
+            if (loud || keys != _sessionKeys)
+            {
+                _sessionKeys = keys;
+                CreatorSessionBrowser.SetItems(read.Cards, read.Note, keepView: true, players: read.Players);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            if (IsLoaded)
+            {
+                _floorKnown = new();
+                _sessionKeys = "";
+                CreatorSessionBrowser.SetItems(Array.Empty<ItemCardData>(), keepView: true);
+                CreatorSessionBrowser.SetMessage("Items unavailable: " + ex.Message);
+            }
+        }
+        finally
+        {
+            _creatorSessionBusy = false;
+            if (IsLoaded)
+            {
+                if (loud) CreatorSessionBrowser.SetProgress(null);
+                if (_creatorSessionPending) { _creatorSessionPending = false; RefreshCreatorSession(discover: true); }
+                UpdateCreatorAddButton();
+            }
+        }
+    }
+
+    private void BtnCreatorAdd_Click(object sender, RoutedEventArgs e) => CaptureSelectedCreatorItem();
+
+    private async void CaptureSelectedCreatorItem()
+    {
+        if (_adding || Window.GetWindow(this) is not MainWindow main) return;
+        var active = ActiveCreatorBrowser;
+        if (active?.Selected is not ItemCardData picked) return;
+
+        if (!Base.OpenProcess())
+        {
+            active.SetMessage("Start the game first — adding a template reads an item from it.");
+            return;
+        }
+
+        _adding = true;
+        UpdateCreatorAddButton();
+        try
+        {
+            var remote = picked.Payload as MultiplayerItem;
+            int address = remote?.Address ?? picked.Address;
             if (address == 0) throw new InvalidOperationException("No item was picked.");
-            Browser.SetWorking("Reading the item for the template library…");
+
+            active.SetWorking("Reading the item for the template library…");
             ItemIdentity identity = remote?.Identity ?? ItemIdentity.Of(DupeMemory.ReadItem(address));
             DupeSession session = remote?.Session ?? DupeSession.Current;
             var draft = await Task.Run(() => main.ReadForDupe(world =>
                 ItemTemplateCapture.Capture(address, identity, session, CancellationToken.None,
                     remote != null ? () => MultiplayerEquipment.Verify(remote, world) : null),
                 discoverWorld: remote != null));
-            Browser.SetProgress(null);
-            Reload(); // restores the count in the status line if the editor is cancelled
+            active.SetProgress(null);
             OpenEditor(draft, isNew: true);
         }
         catch (Exception ex)
         {
-            Browser.SetProgress(null);
-            Reload();
-            Browser.SetMessage("Template not saved: " + ex.Message);
+            active.SetProgress(null);
+            active.SetMessage("Template not saved: " + ex.Message);
             Base.LogEvent("Add template failed: " + ex.Message);
             Base.RaiseMessage("That item could not be saved as a template.\n\n" + ex.Message, "Add template");
         }
         finally
         {
-            Browser.SetProgress(null);
-            _add.IsEnabled = true;
+            active.SetProgress(null);
             _adding = false;
+            UpdateCreatorAddButton();
         }
     }
 
@@ -269,6 +648,8 @@ public partial class TemplatesView : UserControl
         }
     }
 
+    private void BtnSelectImportFiles_Click(object sender, RoutedEventArgs e) => ImportDialog();
+
     private void ImportDialog()
     {
         var dlg = new OpenFileDialog
@@ -305,6 +686,8 @@ public partial class TemplatesView : UserControl
         if (valid.Count == 0)
         {
             string reason = errors.Count > 0 ? errors[0] : "No valid templates found.";
+            LblImportStatus.Text = "Import failed: " + reason;
+            LblImportStatus.Visibility = Visibility.Visible;
             Toast.Show(reason, ToastKind.Error, "Import failed");
             return;
         }
@@ -312,20 +695,26 @@ public partial class TemplatesView : UserControl
         try
         {
             var saved = ItemTemplateLibrary.ImportIntoLibrary(valid);
-            Reload(saved[0].Id);
+            ReturnToLibrary(saved[0].Id);
             string noun = saved.Count == 1 ? "template" : "templates";
             if (errors.Count == 0)
             {
+                LblImportStatus.Text = $"Imported {saved.Count} {noun}.";
+                LblImportStatus.Visibility = Visibility.Visible;
                 Toast.Show($"Imported {saved.Count} {noun}.", ToastKind.Success, "Templates imported");
             }
             else
             {
+                LblImportStatus.Text = $"Imported {saved.Count} {noun}; skipped {errors.Count} ({errors[0]}).";
+                LblImportStatus.Visibility = Visibility.Visible;
                 Toast.Show($"Imported {saved.Count} {noun}; skipped {errors.Count} ({errors[0]}).",
                     ToastKind.Info, "Import partial");
             }
         }
         catch (Exception ex)
         {
+            LblImportStatus.Text = "Import failed: " + ex.Message;
+            LblImportStatus.Visibility = Visibility.Visible;
             Toast.Show("Import failed: " + ex.Message, ToastKind.Error, "Import failed");
         }
     }

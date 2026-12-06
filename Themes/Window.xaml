@@ -88,10 +88,12 @@
                                     <!-- Maximize/Restore -->
                                     <Button x:Name="MaximizeButton"
                                             Style="{StaticResource TitleBarButton}"
-                                            Command="{x:Static SystemCommands.MaximizeWindowCommand}">
+                                            Command="{x:Static SystemCommands.MaximizeWindowCommand}"
+                                            ToolTip="Maximize">
                                         <TextBlock x:Name="MaximizeIcon"
-                                                   Text="&#x25A1;"
-                                                   FontSize="12"
+                                                   Text="&#xE922;"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="10"
                                                    Foreground="{StaticResource TextSecondaryBrush}" />
                                     </Button>
 
@@ -124,6 +126,9 @@
                             <Setter TargetName="WindowBorder" Property="CornerRadius" Value="0" />
                             <Setter TargetName="WindowBorder" Property="BorderThickness" Value="0" />
                             <Setter TargetName="WindowBorder" Property="Margin" Value="7" />
+                            <Setter TargetName="MaximizeButton" Property="Command" Value="{x:Static SystemCommands.RestoreWindowCommand}" />
+                            <Setter TargetName="MaximizeButton" Property="ToolTip" Value="Restore Down" />
+                            <Setter TargetName="MaximizeIcon" Property="Text" Value="&#xE923;" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

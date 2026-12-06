@@ -134,7 +134,8 @@
                     <TextBox x:Name="TxtSearch"
                              TextChanged="TxtSearch_TextChanged"
                              Padding="10,7"
-                             FontSize="12" />
+                             FontSize="12"
+                             ToolTip="Filter items by name, description, or level." />
                     <!-- Watermark — separate TextBlocks so icon font doesn't bleed into text -->
                     <StackPanel Orientation="Horizontal"
                                 VerticalAlignment="Center"
@@ -161,7 +162,7 @@
                      (the old inline label:combo pairs read as one cramped
                      run). Quality stays dropped (on cards + sortable);
                      WrapPanel keeps the row robust at narrow widths. -->
-                <WrapPanel Margin="0,12,0,0">
+                <WrapPanel x:Name="ForgeFilterSection" Margin="0,12,0,0">
                     <StackPanel Margin="0,0,14,0">
                         <TextBlock Text="S O U R C E"
                                    Foreground="{StaticResource TextMutedBrush}"
@@ -169,6 +170,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboSource"
                                   Width="150"
+                                  ToolTip="Filter by where the item lives (Item Box vs. Equipped on Heroes)."
                                   SelectionChanged="Source_Changed" />
                     </StackPanel>
 
@@ -179,6 +181,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboType"
                                   Width="150"
+                                  ToolTip="Filter by item category (Weapons, Armor, Pets, Accessories)."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
 
@@ -189,6 +192,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboSort"
                                   Width="150"
+                                  ToolTip="Change how matching items are ordered."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
 
@@ -199,6 +203,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboFolder"
                                   Width="180"
+                                  ToolTip="Filter by in-game item box folder."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
                 </WrapPanel>

@@ -92,7 +92,8 @@
              Hero cards
              ═══════════════════════════════════════════════════════════ -->
         <Grid Grid.Row="2">
-            <ScrollViewer VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="HeroScroller"
+                          VerticalScrollBarVisibility="Auto"
                           Padding="12">
                 <WrapPanel x:Name="CardPanel"
                            Margin="6" />

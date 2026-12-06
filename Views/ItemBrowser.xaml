@@ -73,7 +73,8 @@
                     <TextBox x:Name="TxtSearch"
                              TextChanged="TxtSearch_TextChanged"
                              Padding="10,7"
-                             FontSize="12" />
+                             FontSize="12"
+                             ToolTip="Filter items by name, description, or level." />
                     <TextBlock x:Name="SearchHint"
                                Text="Search items by name, description, or level..."
                                Foreground="{StaticResource TextMutedBrush}"
@@ -104,6 +105,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboSource"
                                   Width="150"
+                                  ToolTip="Filter by item source."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
 
@@ -114,6 +116,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboType"
                                   Width="150"
+                                  ToolTip="Filter by item category."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
 
@@ -124,6 +127,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboSort"
                                   Width="150"
+                                  ToolTip="Change how matching items are sorted."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
 
@@ -134,6 +138,7 @@
                                    Margin="1,0,0,4" />
                         <ComboBox x:Name="CboFolder"
                                   Width="180"
+                                  ToolTip="Filter by folder."
                                   SelectionChanged="Filter_Changed" />
                     </StackPanel>
                 </WrapPanel>
