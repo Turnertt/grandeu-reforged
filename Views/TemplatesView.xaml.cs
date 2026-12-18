@@ -542,11 +542,13 @@ public partial class TemplatesView : UserControl, ITourDemoHost
         try
         {
             var remote = picked.Payload as MultiplayerItem;
-            int address = remote?.Address ?? picked.Address;
+            long address = remote?.Address ?? picked.Address;
             if (address == 0) throw new InvalidOperationException("No item was picked.");
 
             active.SetWorking("Reading the item for the template library…");
-            ItemIdentity identity = remote?.Identity ?? ItemIdentity.Of(DupeMemory.ReadItem(address));
+            ItemIdentity identity = remote?.Identity ?? (Base.Instance.TargetIs64Bit
+                ? ItemIdentity.Of(DupeMemory.ReadItem64(address))
+                : ItemIdentity.Of(DupeMemory.ReadItem(unchecked((int)address))));
             DupeSession session = remote?.Session ?? DupeSession.Current;
             var draft = await Task.Run(() => main.ReadForDupe(world =>
                 ItemTemplateCapture.Capture(address, identity, session, CancellationToken.None,

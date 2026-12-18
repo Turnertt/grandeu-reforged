@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
     Builds the PORTABLE (self-contained) Grandeu: Reforged and copies it to
     .\output\GrandeuReforged-Portable.exe  (or GrandeuReforged-ARM64-Portable.exe
@@ -20,7 +20,7 @@
     on first launch.
 
     Run from the folder containing this script:
-        .\build-portable.ps1            # win-x86 (normal PCs)
+        .\build-portable.ps1            # win-x64 (normal PCs — supports 64-bit & 32-bit DD1)
         .\build-portable.ps1 -Arm64     # win-arm64 (Windows on ARM)
 #>
 
@@ -36,9 +36,9 @@ if ($Arm64) {
     $OutName   = 'GrandeuReforged-ARM64-Portable.exe'
     $Label     = 'Release, win-arm64, single-file, SELF-CONTAINED, compressed'
 } else {
-    $Rid       = 'win-x86'
+    $Rid       = 'win-x64'
     $OutName   = 'GrandeuReforged-Portable.exe'
-    $Label     = 'Release, win-x86, single-file, SELF-CONTAINED, compressed'
+    $Label     = 'Release, win-x64, single-file, SELF-CONTAINED, compressed'
 }
 
 $PublishDir = Join-Path $ScriptDir "bin\Release\net8.0-windows\$Rid\publish-portable"

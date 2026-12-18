@@ -235,12 +235,18 @@ internal sealed class Base
 				{
 					string build = $"0x{stamp:X8} ({DateTimeOffset.FromUnixTimeSeconds(stamp).UtcDateTime:yyyy-MM-dd})";
 					var prefs = Modinator.Prefs.Current;
-					string? last = prefs.LastGameBuild;
+					bool is64 = Instance.TargetIs64Bit;
+					string? last = is64 ? prefs.LastGameBuild64 : prefs.LastGameBuild;
 					string verdict = string.IsNullOrEmpty(last) ? "first time seen"
 								   : last == build ? "same build as last time"
 								   : "NEW GAME BUILD — last seen " + last;
 					sb.Append($"\n    build   : {build} — {verdict}");
-					if (last != build) { prefs.LastGameBuild = build; prefs.Save(); }
+					if (last != build)
+					{
+						if (is64) prefs.LastGameBuild64 = build;
+						else prefs.LastGameBuild = build;
+						prefs.Save();
+					}
 				}
 			}
 			LogEvent(sb.ToString());
@@ -884,6 +890,269 @@ internal sealed class Base
 		};
 	}
 
+	private static DamageNative64 DamageToNative64(DamageUser d)
+	{
+		return new DamageNative64
+		{
+			DamageType = d.GetTypeValue64(),
+			Value = d.Value
+		};
+	}
+
+	public static ItemUser ItemToUser(ItemNative64 n)
+	{
+		ItemUser itemUser = new ItemUser();
+		itemUser.HeroHealth = n.StatModifiers[0];
+		itemUser.HeroSpeed = n.StatModifiers[1];
+		itemUser.HeroDamage = n.StatModifiers[2];
+		itemUser.HeroCasting = n.StatModifiers[3];
+		itemUser.HeroSkill1 = n.StatModifiers[4];
+		itemUser.HeroSkill2 = n.StatModifiers[5];
+		itemUser.TowerHealth = n.StatModifiers[6];
+		itemUser.TowerSpeed = n.StatModifiers[7];
+		itemUser.TowerDamage = n.StatModifiers[8];
+		itemUser.TowerRange = n.StatModifiers[9];
+		itemUser.Generic = DamageUser.From64(resist: true, n.DamageReductions[0]);
+		itemUser.Poison = DamageUser.From64(resist: true, n.DamageReductions[1]);
+		itemUser.Fire = DamageUser.From64(resist: true, n.DamageReductions[2]);
+		itemUser.Lightning = DamageUser.From64(resist: true, n.DamageReductions[3]);
+		itemUser.Damage = n.WeaponDamageBonus;
+		itemUser.RangedDamage = n.WeaponAltDamageBonus;
+		itemUser.ElementalDamage = DamageUser.From64(resist: false, n.WeaponAdditionalDamage);
+		itemUser.Blocking = n.WeaponBlockingBonus;
+		itemUser.Knockback = n.WeaponKnockbackBonus;
+		itemUser.ChargeSpeed = n.WeaponChargeSpeedBonus;
+		itemUser.ShotsPerSecond = n.WeaponShotsPerSecondBonus;
+		itemUser.NumberOfProjectiles = n.WeaponNumberOfProjectilesBonus;
+		itemUser.SpeedOfProjectiles = n.WeaponSpeedOfProjectilesBonus;
+		itemUser.ClipAmmo = n.WeaponClipAmmoBonus;
+		itemUser.ReloadSpeed = n.WeaponReloadSpeedBonus;
+		itemUser.Quality1 = n.NameIndex_Base;
+		itemUser.Quality2 = n.NameIndex_QualityDescriptor;
+		itemUser.Quality3 = n.NameIndex_DamageReduction;
+		itemUser.QualityFlag = n.Mystery;
+		itemUser.LevelRequirement = n.ManualLR;
+		itemUser.Color1Override = LinearColorToUser(n.PrimaryColorOverride);
+		itemUser.Color2Override = LinearColorToUser(n.SecondaryColorOverride);
+		itemUser.DrawScale = n.WeaponDrawScaleMultiplier;
+		itemUser.SwingSpeed = n.WeaponSwingSpeedMultiplier;
+		itemUser.ID1 = n.EquipmentID1;
+		itemUser.ID2 = n.EquipmentID2;
+		itemUser.Rating = n.MyRating;
+		itemUser.RatingPercent = n.MyRatingPercent;
+		itemUser.EquipmentType = n.EquipmentType;
+		itemUser.EquipmentTemplate = n.EquipmentTemplate.ToString("X");
+		itemUser.MaximumValue = n.MaximumSellWorth;
+		itemUser.MinimumValue = n.MinimumSellWorth;
+		itemUser.Level = n.Level;
+		itemUser.MaxLevel = n.MaxEquipmentLevel;
+		itemUser.StoredMana = n.StoredMana;
+		return itemUser;
+	}
+
+	public static ItemNative64 ItemToNative64(ItemUser s)
+	{
+		ItemNative64 result = new ItemNative64
+		{
+			StatModifiers = new int[10],
+			DamageReductions = new DamageNative64[4],
+			R1 = new byte[3],
+			R2 = new byte[5],
+			_InstancePad = new byte[172],
+		};
+		result.StatModifiers[0] = s.HeroHealth;
+		result.StatModifiers[1] = s.HeroSpeed;
+		result.StatModifiers[2] = s.HeroDamage;
+		result.StatModifiers[3] = s.HeroCasting;
+		result.StatModifiers[4] = s.HeroSkill1;
+		result.StatModifiers[5] = s.HeroSkill2;
+		result.StatModifiers[6] = s.TowerHealth;
+		result.StatModifiers[7] = s.TowerSpeed;
+		result.StatModifiers[8] = s.TowerDamage;
+		result.StatModifiers[9] = s.TowerRange;
+		result.DamageReductions[0] = DamageToNative64(s.Generic);
+		result.DamageReductions[1] = DamageToNative64(s.Poison);
+		result.DamageReductions[2] = DamageToNative64(s.Fire);
+		result.DamageReductions[3] = DamageToNative64(s.Lightning);
+		result.WeaponDamageBonus = s.Damage;
+		result.WeaponNumberOfProjectilesBonus = s.NumberOfProjectiles;
+		result.WeaponSpeedOfProjectilesBonus = s.SpeedOfProjectiles;
+		result.WeaponAdditionalDamage = DamageToNative64(s.ElementalDamage);
+		result.WeaponDrawScaleMultiplier = s.DrawScale;
+		result.WeaponSwingSpeedMultiplier = s.SwingSpeed;
+		result.WeaponReloadSpeedBonus = s.ReloadSpeed;
+		result.WeaponKnockbackBonus = s.Knockback;
+		result.WeaponAltDamageBonus = s.RangedDamage;
+		result.WeaponBlockingBonus = s.Blocking;
+		result.WeaponClipAmmoBonus = s.ClipAmmo;
+		result.WeaponChargeSpeedBonus = s.ChargeSpeed;
+		result.WeaponShotsPerSecondBonus = s.ShotsPerSecond;
+		result.NameIndex_Base = s.Quality1;
+		result.NameIndex_QualityDescriptor = s.Quality2;
+		result.NameIndex_DamageReduction = s.Quality3;
+		result.Mystery = s.QualityFlag;
+		result.ManualLR = s.LevelRequirement;
+		result.PrimaryColorSet = IndexOfColor(ColorTable1, s.Color1);
+		result.SecondaryColorSet = IndexOfColor(ColorTable2, s.Color2);
+		result.PrimaryColorOverride = LinearColorToNative(s.Color1Override);
+		result.SecondaryColorOverride = LinearColorToNative(s.Color2Override);
+		result.MaximumSellWorth = s.MaximumValue;
+		result.MinimumSellWorth = s.MinimumValue;
+		result.MaxEquipmentLevel = s.MaxLevel;
+		result.Level = s.Level;
+		result.StoredMana = s.StoredMana;
+		result.EquipmentID1 = s.ID1;
+		result.EquipmentID2 = s.ID2;
+		result.MyRating = s.Rating;
+		result.MyRatingPercent = s.RatingPercent;
+		result.EquipmentType = s.EquipmentType;
+		long.TryParse(s.EquipmentTemplate, NumberStyles.HexNumber, null, out var tmpl);
+		result.EquipmentTemplate = tmpl;
+		return result;
+	}
+
+	public static HeroUser HeroToUser(HeroNative64 n)
+	{
+		return new HeroUser
+		{
+			HeroHealth = n.StatModifiers[0],
+			HeroSpeed = n.StatModifiers[1],
+			HeroDamage = n.StatModifiers[2],
+			HeroCasting = n.StatModifiers[3],
+			HeroSkill1 = n.StatModifiers[4],
+			HeroSkill2 = n.StatModifiers[5],
+			TowerHealth = n.StatModifiers[6],
+			TowerSpeed = n.StatModifiers[7],
+			TowerDamage = n.StatModifiers[8],
+			TowerRange = n.StatModifiers[9],
+			Color1 = HeroColorToUser(n.Color1),
+			Color2 = HeroColorToUser(n.Color2),
+			Color3 = HeroColorToUser(n.Color3),
+			Level = n.Level,
+			Experience = n.Experience,
+		};
+	}
+
+	public static HeroNative64 HeroToNative64(HeroUser s)
+	{
+		var result = new HeroNative64
+		{
+			StatModifiers = new int[10],
+			R1 = new byte[56],
+			R2 = new byte[16],
+		};
+		result.StatModifiers[0] = s.HeroHealth;
+		result.StatModifiers[1] = s.HeroSpeed;
+		result.StatModifiers[2] = s.HeroDamage;
+		result.StatModifiers[3] = s.HeroCasting;
+		result.StatModifiers[4] = s.HeroSkill1;
+		result.StatModifiers[5] = s.HeroSkill2;
+		result.StatModifiers[6] = s.TowerHealth;
+		result.StatModifiers[7] = s.TowerSpeed;
+		result.StatModifiers[8] = s.TowerDamage;
+		result.StatModifiers[9] = s.TowerRange;
+		result.Color1 = HeroColorToNative(s.Color1);
+		result.Color2 = HeroColorToNative(s.Color2);
+		result.Color3 = HeroColorToNative(s.Color3);
+		result.Level = s.Level;
+		result.Experience = s.Experience;
+		if (s.HeroName != null)
+			result.HeroName = new NativeArray64(s.HeroName.Length + 1);
+		return result;
+	}
+
+	public static LinearColorNative[] GetLinearColors(NativeArray64 arr)
+	{
+		var list = new List<LinearColorNative>();
+		if (arr.CurrentLength < 1 || arr.CurrentLength > 4096 || arr.Address < 0x10000L)
+			return list.ToArray();
+		int sz = Marshal.SizeOf(typeof(LinearColorNative));
+		byte[] array = Instance.ReadMemory(arr.Address, arr.CurrentLength * sz);
+		for (int i = 0; i + sz <= array.Length; i += sz)
+		{
+			list.Add(new LinearColorNative
+			{
+				R = BitConverter.ToSingle(array, i),
+				G = BitConverter.ToSingle(array, i + 4),
+				B = BitConverter.ToSingle(array, i + 8),
+				A = BitConverter.ToSingle(array, i + 12)
+			});
+		}
+		return list.ToArray();
+	}
+
+	public static string ReadFString(long fstringAddr)
+	{
+		if (!Instance.ReadTArray(fstringAddr, out long ptr, out int num, out _))
+			return string.Empty;
+		if (num < 2 || ptr < 0x10000L || num > 16384)
+			return string.Empty;
+		byte[]? b = Instance.TryReadMemory(ptr, (num - 1) * 2);
+		return b == null ? string.Empty : Unicode.GetString(b);
+	}
+
+	public static string ReadItemString(long itemAddr, string fieldName)
+	{
+		int off = Instance.TargetIs64Bit ? OffsetOf<ItemNative64>(fieldName) : OffsetOf<ItemNative>(fieldName);
+		return ReadFString(itemAddr + off);
+	}
+
+	public static string ReadHeroString(long heroNativeAddr, string fieldName)
+	{
+		int off = Instance.TargetIs64Bit ? OffsetOf<HeroNative64>(fieldName) : OffsetOf<HeroNative>(fieldName);
+		return ReadFString(heroNativeAddr + off);
+	}
+
+	// Note: 64-bit DD1 uses tbbmalloc.dll, which crashes (0xC0000005 in scalable_free)
+	// if an FString pointer is replaced with a VirtualAllocEx page. All 64-bit string
+	// writes must stay in-place via WriteUniInPlace(NativeArray64, string).
+	public static NativeArray64 WriteUniInPlace(NativeArray64 existing, string data)
+	{
+		if (existing.Address < 0x10000L || existing.MaximumLength < data.Length + 1)
+			return existing;
+		byte[] array = ToUnicode(data);
+		byte[] withNull = new byte[array.Length + 2];
+		Array.Copy(array, withNull, array.Length);
+		Instance.WriteMemory(existing.Address, withNull);
+		existing.CurrentLength = data.Length + 1;
+		return existing;
+	}
+
+	public static ItemUser ReadItemUser(long itemAddr)
+	{
+		if (Instance.TargetIs64Bit)
+		{
+			var n = Push<ItemNative64>(Instance.ReadMemory(itemAddr, Marshal.SizeOf(typeof(ItemNative64))));
+			return ItemToUser(n);
+		}
+		else
+		{
+			var n = Push<ItemNative>(Instance.ReadMemory(itemAddr, Marshal.SizeOf(typeof(ItemNative))));
+			return ItemToUser(n);
+		}
+	}
+
+	public static HeroUser ReadHeroUser(long heroNativeAddr)
+	{
+		if (Instance.TargetIs64Bit)
+		{
+			var n = Push<HeroNative64>(Instance.ReadMemory(heroNativeAddr, Marshal.SizeOf(typeof(HeroNative64))));
+			return HeroToUser(n);
+		}
+		else
+		{
+			var n = Push<HeroNative>(Instance.ReadMemory(heroNativeAddr, Marshal.SizeOf(typeof(HeroNative))));
+			return HeroToUser(n);
+		}
+	}
+
+	public static string AddressToString(long pointer)
+	{
+		return Instance.TargetIs64Bit
+			? "0x" + pointer.ToString("X").PadLeft(12, '0')
+			: "0x" + unchecked((uint)pointer).ToString("X").PadLeft(8, '0');
+	}
+
 	public static LinearColorNative LinearColorToNative(LinearColor s)
 	{
 		if (s == null)
@@ -1266,9 +1535,7 @@ internal sealed class Base
 		{
 			if (notify)
 				OnMessage?.Invoke(
-					"Unable to find the 'DunDefGame.exe' process, is the game running?\n\n" +
-					"This tool only works with the 32-bit version of Dungeon Defenders. " +
-					"The 64-bit version is not supported and will not be detected.",
+					"Unable to find the 'DunDefGame.exe' process — is Dungeon Defenders running?",
 					"Error");
 			return false;
 		}

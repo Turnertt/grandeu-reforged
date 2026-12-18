@@ -119,6 +119,10 @@ internal static class Tunables
     // and only after it validates by content and agrees with the code
     // signatures.
     private static uint _gNamesHeader, _gObjectsHeader, _globalsStamp;
+    // Separate 64-bit GNames/GObjects RVAs + PE stamp so switching between
+    // 32-bit and 64-bit DD1 never clobbers each other's learned pins.
+    private static long _gNamesRva64, _gObjectsRva64;
+    private static uint _globalsStamp64;
     private static string _status = "Not loaded yet";
 
     // Effective values. The getters lazily load the file on first use so
@@ -142,6 +146,9 @@ internal static class Tunables
     public static uint GNamesHeader { get { EnsureLoaded(); return _gNamesHeader; } }
     public static uint GObjectsHeader { get { EnsureLoaded(); return _gObjectsHeader; } }
     public static uint GlobalsTimeDateStamp { get { EnsureLoaded(); return _globalsStamp; } }
+    public static long GNamesRva64 { get { EnsureLoaded(); return _gNamesRva64; } }
+    public static long GObjectsRva64 { get { EnsureLoaded(); return _gObjectsRva64; } }
+    public static uint GlobalsTimeDateStamp64 { get { EnsureLoaded(); return _globalsStamp64; } }
 
     public static string FilePath =>
         System.IO.Path.Combine(
@@ -180,6 +187,9 @@ internal static class Tunables
         public string? GNamesHeader      { get; set; }
         public string? GObjectsHeader    { get; set; }
         public string? GlobalsTimeDateStamp { get; set; }
+        public string? GNamesRva64       { get; set; }
+        public string? GObjectsRva64     { get; set; }
+        public string? GlobalsTimeDateStamp64 { get; set; }
         public string? Note              { get; set; }
     }
 
@@ -195,6 +205,8 @@ internal static class Tunables
         int  heroMgrOff  = DefaultHeroManagerOffset;
         uint stamp  = 0;
         uint gNames = 0, gObjects = 0, globalsStamp = 0;
+        long gNames64 = 0, gObjects64 = 0;
+        uint globalsStamp64 = 0;
         var applied = new List<string>();
         string outcome;
 
@@ -275,6 +287,14 @@ internal static class Tunables
                         applied.Add($"GNames=0x{gn:X8}, GObjects=0x{go:X8}");
                     }
 
+                    if (TryParseU32(f.GNamesRva64, out uint gn64) && gn64 >= 0x1000 && gn64 < 0x10000000 && (gn64 & 7) == 0 &&
+                        TryParseU32(f.GObjectsRva64, out uint go64) && go64 >= 0x1000 && go64 < 0x10000000 && (go64 & 7) == 0 &&
+                        TryParseU32(f.GlobalsTimeDateStamp64, out uint gs64) && gs64 != 0)
+                    {
+                        gNames64 = gn64; gObjects64 = go64; globalsStamp64 = gs64;
+                        applied.Add($"GNames64=+0x{gn64:X}, GObjects64=+0x{go64:X}");
+                    }
+
                     outcome = applied.Count == 0
                         ? "Saved file has no usable values — using defaults"
                         : "Using saved values — " + string.Join(", ", applied);
@@ -293,6 +313,8 @@ internal static class Tunables
             heroMgrOff  = DefaultHeroManagerOffset;
             stamp  = 0;
             gNames = gObjects = globalsStamp = 0;
+            gNames64 = gObjects64 = 0;
+            globalsStamp64 = 0;
             outcome = "Saved file couldn't be read — it will be rebuilt automatically on the next scan";
         }
 
@@ -306,8 +328,50 @@ internal static class Tunables
         _gNamesHeader   = gNames;
         _gObjectsHeader = gObjects;
         _globalsStamp   = globalsStamp;
+        _gNamesRva64    = gNames64;
+        _gObjectsRva64  = gObjects64;
+        _globalsStamp64 = globalsStamp64;
         _status = outcome;
         Base.Log($"Tunables: {outcome} (file: {FilePath})");
+    }
+
+    public static void PinGlobals64(long gNamesRva, long gObjectsRva, uint liveStamp)
+    {
+        if (gNamesRva < 0x1000 || gNamesRva >= 0x10000000 || (gNamesRva & 7) != 0) return;
+        if (gObjectsRva < 0x1000 || gObjectsRva >= 0x10000000 || (gObjectsRva & 7) != 0) return;
+        if (liveStamp == 0) return;
+        lock (_gate)
+        {
+            EnsureLoadedLocked();
+            if (gNamesRva == _gNamesRva64 && gObjectsRva == _gObjectsRva64 && liveStamp == _globalsStamp64 && File.Exists(FilePath))
+                return;
+            if (DateTime.UtcNow < _pinRetryAfterUtc) return;
+            try
+            {
+                OverrideFile f = TryReadFileLocked() ?? new OverrideFile();
+                f.GNamesRva64 = $"0x{gNamesRva:X}";
+                f.GObjectsRva64 = $"0x{gObjectsRva:X}";
+                f.GlobalsTimeDateStamp64 = $"0x{liveStamp:X8}";
+                string dir = System.IO.Path.GetDirectoryName(FilePath)!;
+                Directory.CreateDirectory(dir);
+                string tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp,
+                    JsonSerializer.Serialize(f, new JsonSerializerOptions
+                    {
+                        WriteIndented = true,
+                        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+                    }));
+                File.Move(tmp, FilePath, overwrite: true);
+                _gNamesRva64 = gNamesRva;
+                _gObjectsRva64 = gObjectsRva;
+                _globalsStamp64 = liveStamp;
+                Base.Log($"Tunables: pinned 64-bit globals GNames=+0x{gNamesRva:X} GObjects=+0x{gObjectsRva:X} stamp=0x{liveStamp:X8}");
+            }
+            catch
+            {
+                _pinRetryAfterUtc = DateTime.UtcNow.AddSeconds(30);
+            }
+        }
     }
 
     // Discovered offsets must be small, dword-aligned struct offsets

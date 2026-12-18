@@ -24,8 +24,8 @@ namespace Modinator.Views;
 // ItemEditView clone button.
 public partial class ItemDupeView : UserControl, ITourDemoHost
 {
-    private int? _sacrificialAddr;
-    private int? _sourceAddr;
+    private long? _sacrificialAddr;
+    private long? _sourceAddr;
     // Identity of each picked item CAPTURED AT PICK TIME, from live memory.
     // Deliberately not looked up in any scan list at write time: a list is
     // replaced by the next rescan, and "address not in the list" must never
@@ -42,13 +42,15 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
 
     // Read the item now and remember what it is. Returns false if it can't
     // be read — a selection we can't identify is one we must never write to.
-    private static bool TryCaptureIdentity(int addr, out ItemIdentity id)
+    private static bool TryCaptureIdentity(long addr, out ItemIdentity id)
     {
         id = default;
         try
         {
-            var native = DupeMemory.ReadItem(addr);
-            id = ItemIdentity.Of(native);
+            if (Base.Instance.TargetIs64Bit)
+                id = ItemIdentity.Of(DupeMemory.ReadItem64(addr));
+            else
+                id = ItemIdentity.Of(DupeMemory.ReadItem(unchecked((int)addr)));
             return true;
         }
         catch { return false; }
@@ -65,7 +67,7 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
         if (_busy || !Base.OpenProcess() || Window.GetWindow(this) is not MainWindow main) return;
         var picker = new ItemPickerDialog(main, ItemPickerDialog.Mode.Target, excludeAddress: _sourceAddr ?? 0,
             source: CurrentSourceShape());
-        if (picker.ShowDialog() == true && picker.PickedAddress is int a)
+        if (picker.ShowDialog() == true && picker.PickedAddress is long a)
         {
             if (!TryCaptureIdentity(a, out var id))
             {
@@ -87,7 +89,7 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
         if (picker.ShowDialog() != true) return;
         if (picker.PickedTemplate is ItemTemplate template) { UseTemplate(template); return; }
         if (picker.PickedRemote is MultiplayerItem remote) { UseRemote(remote); return; }
-        if (picker.PickedAddress is int a)
+        if (picker.PickedAddress is long a)
         {
             if (!TryCaptureIdentity(a, out var id))
             {
@@ -106,8 +108,8 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
 
     private void RefreshDupeEnabled()
     {
-        bool ready = _sacrificialAddr is int s && (_templateSource != null || (_sourceAddr is int src && s != src));
-        string? mismatch = ready && _sacrificialAddr is int sac && CurrentSourceClassPath() is string scp ? ClassMismatch(sac, scp) : null;
+        bool ready = _sacrificialAddr is long s && (_templateSource != null || (_sourceAddr is long src && s != src));
+        string? mismatch = ready && _sacrificialAddr is long sac && CurrentSourceClassPath() is string scp ? ClassMismatch(sac, scp) : null;
         BtnDupe.IsEnabled = !_busy && ready;
         // "Add to templates" lives in each card and only shows for a live
         // item (a template source is already in the library).
@@ -278,13 +280,13 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
         // Restore real source card
         if (_templateSource != null)
             UseTemplate(_templateSource);
-        else if (_sourceAddr is int sa)
+        else if (_sourceAddr is long sa)
             ShowItem(false, sa);
         else
             ClearCard(false);
 
         // Restore real target card
-        if (_sacrificialAddr is int ta)
+        if (_sacrificialAddr is long ta)
             ShowItem(true, ta);
         else
             ClearCard(true);
@@ -309,25 +311,39 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
 
     // Fills one card's three text blocks and swaps the empty state out
     // for the populated body.
-    private void ShowItem(bool sacrificial, int addr)
+    private void ShowItem(bool sacrificial, long addr)
     {
         TextBlock nameT = sacrificial ? TxtSacName : TxtSrcName;
         TextBlock metaT = sacrificial ? TxtSacMeta : TxtSrcMeta;
         TextBlock addrT = sacrificial ? TxtSacAddr : TxtSrcAddr;
         try
         {
-            int size = Marshal.SizeOf(typeof(ItemNative));
-            var native = Base.Push<ItemNative>(Base.Instance.ReadMemory(addr, size));
-            var u = Base.ItemToUser(native);
+            bool is64 = Base.Instance.TargetIs64Bit;
+            ItemUser u;
+            ItemIconSpec? icon;
+            if (is64)
+            {
+                int size = Marshal.SizeOf(typeof(ItemNative64));
+                var native64 = Base.Push<ItemNative64>(Base.Instance.ReadMemory(addr, size));
+                u = Base.ItemToUser(native64);
+                icon = ItemIconSpec.FromLive64(addr, native64);
+            }
+            else
+            {
+                int size = Marshal.SizeOf(typeof(ItemNative));
+                var native = Base.Push<ItemNative>(Base.Instance.ReadMemory(addr, size));
+                u = Base.ItemToUser(native);
+                icon = ItemIconSpec.FromLive(unchecked((int)addr), native);
+            }
             string name = ResolveDisplayName(addr);
-            string forger = StripColorTags(Base.ReadUni<ItemNative>(addr, "ForgerName") ?? "");
+            string forger = StripColorTags(Base.ReadItemString(addr, "ForgerName") ?? "");
 
             nameT.Text = name;
             nameT.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextPrimaryBrush");
             metaT.Text = $"{u.EquipmentType}  /  {QualityDisplay.Name(u.Quality2)}  /  Lvl {u.Level}" +
                          (string.IsNullOrWhiteSpace(forger) ? "" : $"  /  forged by {forger}");
             addrT.Text = Base.AddressToString(addr);
-            SetCardIcon(sacrificial, ItemIconSpec.FromLive(addr, native), u.EquipmentType);
+            SetCardIcon(sacrificial, icon, u.EquipmentType);
             BuildStats(sacrificial ? SacStats : SrcStats, u);
         }
         catch (Exception ex)
@@ -503,21 +519,12 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
     // Same resolver as the Forge cards and the pickers (custom name →
     // rolled base name → archetype), so an item is called the same thing
     // here as in the list it was picked from.
-    private static string ResolveDisplayName(int addr)
+    private static string ResolveDisplayName(long addr)
     {
         try { return DupeMemory.ItemName(addr); }
         catch { return "(unreadable item)"; }
     }
 
-    // Strings are written ONLY into the target's own buffers (2026-09-27).
-    // Every item string buffer is exact-fit (live: length == capacity on all
-    // of them), so the old "allocate a fresh buffer inside DD1" fallback ran
-    // on nearly every copy — a VirtualAllocEx page the game's allocator never
-    // issued, which the game later frees when the item is moved, equipped,
-    // renamed, sold or unloaded. Now: fits → in place; doesn't fit → shorten
-    // (prose) or blank to a single space (names, which the game regenerates
-    // from the copied name index + archetype tables). Each compromise is
-    // reported through `notes`. A blank FString crashes DD1: never write "".
     internal static NativeArray WriteFit(NativeArray existing, string data, string field, List<string> notes, bool allowTruncate)
     {
         if (string.IsNullOrEmpty(data)) data = " ";
@@ -537,19 +544,32 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
         return Base.WriteUniInPlace(existing, " ");
     }
 
-    // A target of the source archetype's class is the safe case: a copy only
-    // changes what the object CLAIMS to be; the engine never changes an
-    // object's class, and Familiar_* / EventHostCrown / Rune subclasses have
-    // fields beyond ItemNative that a plain HeroEquipment target does not.
-    // A different class is allowed (2026-09-30) but warned about: the picker
-    // lists same-class targets first as Recommended, and the overwrite
-    // confirmation says the copy might be unstable. null = same class (or
-    // unreadable).
-    internal static string? ClassMismatch(int sacrificialAddr, string sourceClassPath)
+    internal static NativeArray64 WriteFit64(NativeArray64 existing, string data, string field, List<string> notes, bool allowTruncate)
+    {
+        if (string.IsNullOrEmpty(data)) data = " ";
+        int cap = existing.MaximumLength;
+        if (!GameChain.IsGamePtr64(existing.Address) || cap < 2 || cap > 1048576)
+        {
+            notes.Add($"{field} kept (target has no text buffer)");
+            return existing;
+        }
+        if (data.Length + 1 <= cap) return Base.WriteUniInPlace(existing, data);
+        if (allowTruncate && cap - 1 >= 8)
+        {
+            notes.Add($"{field} shortened to {cap - 1} characters to fit");
+            return Base.WriteUniInPlace(existing, data[..(cap - 1)]);
+        }
+        notes.Add($"{field} left blank (the target's buffer is too small for it)");
+        return Base.WriteUniInPlace(existing, " ");
+    }
+
+    internal static string? ClassMismatch(long sacrificialAddr, string sourceClassPath)
     {
         try
         {
-            string target = DupeMemory.ClassPath(unchecked(sacrificialAddr - 0x38));
+            string target = Base.Instance.TargetIs64Bit
+                ? DupeMemory.ClassPath64(sacrificialAddr - DDLayout.X64.ItemNativeOffset)
+                : DupeMemory.ClassPath(unchecked((int)sacrificialAddr - 0x38));
             if (target == "?" || sourceClassPath == "?" || target == sourceClassPath) return null;
             return $"The target is a different kind of item than the source ({DupeMemory.ClassLeaf(target)} vs " +
                    $"{DupeMemory.ClassLeaf(sourceClassPath)}), so the copy might be unstable.";
@@ -570,13 +590,22 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
                 int type = (int)t.Values.Preview().EquipmentType;
                 return new DupeSourceShape(DupeMemory.TemplateClassPath(reference), space > 0 ? reference[(space + 1)..] : "", type, null);
             }
-            if (_sourceAddr is int src)
+            if (_sourceAddr is long src)
             {
-                int archetype = GameChain.RdInt(src);
-                int obj = unchecked(src - 0x38);
-                return new DupeSourceShape(DupeMemory.ClassPath(archetype), GameReflection.ObjectPath(archetype),
-                    Base.Instance.ReadMemory(obj + 0xDA, 1)[0],
-                    Base.Instance.ReadMemory(obj + DupeMemory.WeaponTypeOffset(obj), 1)[0]);
+                if (Base.Instance.TargetIs64Bit)
+                {
+                    long archetype = Base.Instance.ReadPtr(src);
+                    long obj = src - DDLayout.X64.ItemNativeOffset;
+                    return new DupeSourceShape(DupeMemory.ClassPath64(archetype), GameReflection64.ObjectPath(archetype),
+                        Base.Instance.ReadMemory(obj + 0x112, 1)[0],
+                        Base.Instance.ReadMemory(obj + DupeMemory.WeaponTypeOffset64(obj), 1)[0]);
+                }
+                int src32 = unchecked((int)src);
+                int arch32 = GameChain.RdInt(src32);
+                int obj32 = unchecked(src32 - 0x38);
+                return new DupeSourceShape(DupeMemory.ClassPath(arch32), GameReflection.ObjectPath(arch32),
+                    Base.Instance.ReadMemory(obj32 + 0xDA, 1)[0],
+                    Base.Instance.ReadMemory(obj32 + DupeMemory.WeaponTypeOffset(obj32), 1)[0]);
             }
         }
         catch { }
@@ -586,7 +615,16 @@ public partial class ItemDupeView : UserControl, ITourDemoHost
     private string? CurrentSourceClassPath()
     {
         if (_templateSource is ItemTemplate t) return DupeMemory.TemplateClassPath(t.References[0]);
-        if (_sourceAddr is int src) { try { return DupeMemory.ArchetypeClassPath(src); } catch { return null; } }
+        if (_sourceAddr is long src)
+        {
+            try
+            {
+                return Base.Instance.TargetIs64Bit
+                    ? DupeMemory.ArchetypeClassPath64(src)
+                    : DupeMemory.ArchetypeClassPath(unchecked((int)src));
+            }
+            catch { return null; }
+        }
         return null;
     }
 }

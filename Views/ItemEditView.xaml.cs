@@ -10,9 +10,10 @@ namespace Modinator.Views;
 
 public partial class ItemEditView : UserControl
 {
-    private int Address;
+    private long Address;
     private string ItemDisplayName;
     private ItemNative _lastNative;
+    private ItemNative64 _lastNative64;
     // Colour values the boxes were seeded with on the last Refresh, so UPDATE
     // can tell an untouched colour from an edited one.
     private (int R, int G, int B) _seedC1, _seedC2;
@@ -40,26 +41,31 @@ public partial class ItemEditView : UserControl
         return false;
     }
 
-    public ItemEditView(int address, string name)
+    private bool VerifyStillSameItem64(out ItemNative64 live)
+    {
+        live = default;
+        if (!LayoutRegistry.ItemBlockOk(out string why)) { StatusText.Text = "Not written — " + why; return false; }
+        int size = Marshal.SizeOf(typeof(ItemNative64));
+        live = Base.Push<ItemNative64>(Base.Instance.ReadMemory(Address, size));
+        if (!_hasIdentity || _openedIdentity.Matches(live)) return true;
+        StatusText.Text = "Not written — " + ItemIdentity.ChangedMessage;
+        return false;
+    }
+
+    public ItemEditView(long address, string name)
     {
         InitializeComponent();
-        // Item Search scans on the UI thread, so the layout check may not
-        // have run this attach; start it now (worker) for the write gate.
         _ = System.Threading.Tasks.Task.Run(LayoutRegistry.Ensure);
-        // Less-used actions live under MORE: saving to the template library,
-        // and DELETE (kept away from UPDATE on purpose).
         BtnMore.Content = DropMenu.ButtonContent("MORE");
         var more = new DropMenu(BtnMore);
         more.Add("\uE8F1", "Add to templates", () => BtnAddTemplate_Click(this, new RoutedEventArgs()));
         var unmark = more.Add("\uE75C", "Remove watermark", RemoveWatermark);
         more.Add("\uE74D", "Delete item", () => BtnDelete_Click(this, new RoutedEventArgs()), danger: true);
-        // Only offered while the watermark is switched off (hidden setting);
-        // with it on, UPDATE would just put the mark back.
         more.Opening += () => unmark.Visibility = Watermark.Enabled ? Visibility.Collapsed : Visibility.Visible;
         Address = address;
-        // The name the Forge cards show for this item; the caller's text (a
-        // tracked-list description, a colored card name) is only the fallback.
-        string resolved = DupeMemory.ItemNameOrEmpty(address);
+        string resolved = Base.Instance.TargetIs64Bit
+            ? ItemNames.DisplayName64(address - DDLayout.X64.ItemNativeOffset)
+            : DupeMemory.ItemNameOrEmpty(unchecked((int)address));
         if (resolved.Length == 0) resolved = Watermark.StripColorTags(name);
         ItemDisplayName = string.IsNullOrWhiteSpace(resolved) ? "Item" : resolved;
         StatusText.Text = Base.Truncate(ItemDisplayName);
@@ -82,7 +88,7 @@ public partial class ItemEditView : UserControl
         foreach (var val in Enum.GetValues(typeof(Quality3)))
             CboQuality3.Items.Add(val);
 
-        TxtMemoryAddress.Text = "0x" + Address.ToString("X8");
+        TxtMemoryAddress.Text = Base.AddressToString(Address);
 
         Refresh();
     }
@@ -91,19 +97,30 @@ public partial class ItemEditView : UserControl
     {
         try
         {
-            int size = Marshal.SizeOf(typeof(ItemNative));
-            byte[] data = Base.Instance.ReadMemory(Address, size);
-            ItemNative native = Base.Push<ItemNative>(data);
-            _lastNative = native;
-            _openedIdentity = ItemIdentity.Of(native);
+            bool is64 = Base.Instance.TargetIs64Bit;
+            ItemUser user;
+            if (is64)
+            {
+                int size = Marshal.SizeOf(typeof(ItemNative64));
+                byte[] data = Base.Instance.ReadMemory(Address, size);
+                _lastNative64 = Base.Push<ItemNative64>(data);
+                _openedIdentity = ItemIdentity.Of(_lastNative64);
+                user = Base.ItemToUser(_lastNative64);
+            }
+            else
+            {
+                int size = Marshal.SizeOf(typeof(ItemNative));
+                byte[] data = Base.Instance.ReadMemory(Address, size);
+                _lastNative = Base.Push<ItemNative>(data);
+                _openedIdentity = ItemIdentity.Of(_lastNative);
+                user = Base.ItemToUser(_lastNative);
+            }
             _hasIdentity = true;
             _templateSourceSession = DupeSession.Current;
-            ItemUser user = Base.ItemToUser(native);
 
-            // Read string fields
-            string itemName = Base.ReadUni<ItemNative>(Address, "EquipmentName");
-            string description = Base.ReadUni<ItemNative>(Address, "Description");
-            string forgerName = Base.ReadUni<ItemNative>(Address, "ForgerName");
+            string itemName = Base.ReadItemString(Address, "EquipmentName");
+            string description = Base.ReadItemString(Address, "Description");
+            string forgerName = Base.ReadItemString(Address, "ForgerName");
             _storedForgerName = forgerName ?? "";
 
             // Numeric / string fields: show current value as grey hint, leave
@@ -146,7 +163,9 @@ public partial class ItemEditView : UserControl
 
             // Elemental Damage
             SetHint(TxtElementalDamage, user.ElementalDamage?.Value.ToString() ?? "0");
-            SetHint(TxtElementalType, _lastNative.WeaponAdditionalDamage.DamageType.ToString("X"));
+            SetHint(TxtElementalType, is64
+                ? _lastNative64.WeaponAdditionalDamage.DamageType.ToString("X")
+                : _lastNative.WeaponAdditionalDamage.DamageType.ToString("X"));
 
             // Quality
             SetHint(TxtQuality1, user.Quality1.ToString());
@@ -159,21 +178,24 @@ public partial class ItemEditView : UserControl
             // no override shows its default (the selected color set entry)
             // instead of black; see ItemColors.Shown. UPDATE only writes a
             // color whose boxes differ from this seed.
-            var shown1 = ItemColors.Shown(native, primary: true);
+            var shown1 = is64 ? ItemColors.Shown(_lastNative64, primary: true)  : ItemColors.Shown(_lastNative, primary: true);
             TxtColor1R.Text = shown1.R.ToString();
             TxtColor1G.Text = shown1.G.ToString();
             TxtColor1B.Text = shown1.B.ToString();
             _seedC1 = (shown1.R, shown1.G, shown1.B);
-            var shown2 = ItemColors.Shown(native, primary: false);
+            var shown2 = is64 ? ItemColors.Shown(_lastNative64, primary: false) : ItemColors.Shown(_lastNative, primary: false);
             TxtColor2R.Text = shown2.R.ToString();
             TxtColor2G.Text = shown2.G.ToString();
             TxtColor2B.Text = shown2.B.ToString();
             _seedC2 = (shown2.R, shown2.G, shown2.B);
 
             // Live 2D icon preview header
-            _baseIconSpec = ItemIconSpec.FromLive(Address, native);
-            string displayName = ItemNames.DisplayName(unchecked(Address - 0x38));
-            if (string.IsNullOrWhiteSpace(displayName)) displayName = DupeMemory.ItemName(Address);
+            _baseIconSpec = is64
+                ? ItemIconSpec.FromLive64(Address, _lastNative64)
+                : ItemIconSpec.FromLive(unchecked((int)Address), _lastNative);
+            string displayName = ItemNames.DisplayName64(Address - DDLayout.Current.ItemNativeOffset);
+            if (string.IsNullOrWhiteSpace(displayName))
+                displayName = is64 ? itemName : DupeMemory.ItemName(unchecked((int)Address));
             TxtPreviewName.Text = Watermark.StripColorTags(string.IsNullOrWhiteSpace(displayName) ? (itemName ?? "") : displayName);
             TxtPreviewMeta.Text = $"{ForgeViewerView.TypeLabel(user.EquipmentType)}  ·  {QualityDisplay.Name(user.Quality2)}  ·  Lv {user.Level:N0} / {user.MaxLevel:N0}";
             var tCol = ForgeViewerView.GetTypeColor(user.EquipmentType);
@@ -221,7 +243,10 @@ public partial class ItemEditView : UserControl
                 string cls = "—";
                 try
                 {
-                    byte[]? wb = Base.Instance.ReadMemory(Address + DupeMemory.WeaponTypeItemOffset(Address), 1);
+                    int wtOff = Base.Instance.TargetIs64Bit
+                        ? (DDLayout.X64.EquipWeaponType - DDLayout.X64.ItemNativeOffset)
+                        : DupeMemory.WeaponTypeItemOffset(unchecked((int)Address));
+                    byte[]? wb = Base.Instance.ReadMemory(Address + wtOff, 1);
                     if (wb != null && wb.Length > 0) cls = WeaponClass.Name(wb[0]);
                 }
                 catch { }
@@ -274,7 +299,7 @@ public partial class ItemEditView : UserControl
         string current = ColorMarkup.NormalizeNewlines(TxtDescription.Text);
         if (current.Length == 0)
         {
-            try { current = Base.ReadUni<ItemNative>(Address, "Description") ?? ""; }
+            try { current = Base.ReadItemString(Address, "Description") ?? ""; }
             catch { current = ""; }
         }
         if (!Watermark.IsMarked(current))
@@ -300,7 +325,7 @@ public partial class ItemEditView : UserControl
             // An empty box means "keep what's stored" (see StrOr in the update
             // path), so the editor has to start from the item's real text —
             // tags and all — rather than from blank.
-            try { current = Base.ReadUni<ItemNative>(Address, field) ?? ""; }
+            try { current = Base.ReadItemString(Address, field) ?? ""; }
             catch { current = ""; }
         }
 
@@ -339,7 +364,24 @@ public partial class ItemEditView : UserControl
     {
         if (existing.MaximumLength >= data.Length + 1)
             return Base.WriteUniInPlace(existing, data);
-        return Base.WriteUni(Address, fieldName, data);
+        return Base.WriteUni(unchecked((int)Address), fieldName, data);
+    }
+
+    // 64-bit DD1 uses tbbmalloc.dll: replacing an FString pointer with a VirtualAllocEx
+    // page crashes scalable_free when the game drops, resizes, or unloads the item.
+    // Always write in-place into the game's existing buffer (truncating if needed), or
+    // leave the FString untouched if the item has no allocated buffer for that field.
+    private static NativeArray64 WriteStringInPlace64(NativeArray64 existing, string data, bool changed)
+    {
+        if (!changed && existing.Address < 0x10000L)
+            return existing;
+        if (existing.Address < 0x10000L || existing.MaximumLength < 2)
+            return existing;
+        if (data.Length + 1 <= existing.MaximumLength)
+            return Base.WriteUniInPlace(existing, data);
+        if (!changed)
+            return existing;
+        return Base.WriteUniInPlace(existing, data[..(existing.MaximumLength - 1)]);
     }
 
     private void BtnRefresh_Click(object sender, RoutedEventArgs e)
@@ -358,7 +400,7 @@ public partial class ItemEditView : UserControl
         if (!Base.OpenProcess()) return;
         var identity = _openedIdentity;
         var session = _templateSourceSession;
-        int address = Address;
+        long address = Address;
         using var capture = new CancellationTokenSource();
         _templateCapture = capture;
         SetTemplateCaptureBusy(true);
@@ -403,19 +445,26 @@ public partial class ItemEditView : UserControl
         // Re-read the current state so we know what to keep for unchanged
         // (empty-textbox) fields. Any field left blank means "same as what's
         // in memory right now".
+        bool is64 = Base.Instance.TargetIs64Bit;
         ItemUser current;
         string curItemName, curDescription, curForgerName;
         try
         {
-            // Identity gate BEFORE any write — the string writes below
-            // (WriteStringWithFallback) hit game memory before the final
-            // struct write, so this has to come first.
-            if (!VerifyStillSameItem(out ItemNative liveNow)) return;
-            _lastNative = liveNow;
-            current = Base.ItemToUser(_lastNative);
-            curItemName = Base.ReadUni<ItemNative>(Address, "EquipmentName") ?? "";
-            curDescription = Base.ReadUni<ItemNative>(Address, "Description") ?? "";
-            curForgerName = Base.ReadUni<ItemNative>(Address, "ForgerName") ?? "";
+            if (is64)
+            {
+                if (!VerifyStillSameItem64(out ItemNative64 live64)) return;
+                _lastNative64 = live64;
+                current = Base.ItemToUser(_lastNative64);
+            }
+            else
+            {
+                if (!VerifyStillSameItem(out ItemNative liveNow)) return;
+                _lastNative = liveNow;
+                current = Base.ItemToUser(_lastNative);
+            }
+            curItemName = Base.ReadItemString(Address, "EquipmentName") ?? "";
+            curDescription = Base.ReadItemString(Address, "Description") ?? "";
+            curForgerName = Base.ReadItemString(Address, "ForgerName") ?? "";
         }
         catch (Exception ex)
         {
@@ -458,14 +507,24 @@ public partial class ItemEditView : UserControl
         int curPoi = current.Poison?.Value ?? 0;
         int curFir = current.Fire?.Value ?? 0;
         int curLig = current.Lightning?.Value ?? 0;
-        user.Generic   = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtGeneric,   "Generic Resist",   curGen), DamageType = _lastNative.DamageReductions[0].DamageType });
-        user.Poison    = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtPoison,    "Poison Resist",    curPoi), DamageType = _lastNative.DamageReductions[1].DamageType });
-        user.Fire      = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtFire,      "Fire Resist",      curFir), DamageType = _lastNative.DamageReductions[2].DamageType });
-        user.Lightning = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtLightning, "Lightning Resist", curLig), DamageType = _lastNative.DamageReductions[3].DamageType });
-
-        // Elemental Damage
-        int curEdv = current.ElementalDamage?.Value ?? 0;
-        user.ElementalDamage = new DamageUser(false, new DamageNative { Value = IntOr(v, TxtElementalDamage, "Elemental Damage", curEdv), DamageType = _lastNative.WeaponAdditionalDamage.DamageType });
+        if (is64)
+        {
+            user.Generic   = DamageUser.From64(true, new DamageNative64 { Value = IntOr(v, TxtGeneric,   "Generic Resist",   curGen), DamageType = _lastNative64.DamageReductions[0].DamageType });
+            user.Poison    = DamageUser.From64(true, new DamageNative64 { Value = IntOr(v, TxtPoison,    "Poison Resist",    curPoi), DamageType = _lastNative64.DamageReductions[1].DamageType });
+            user.Fire      = DamageUser.From64(true, new DamageNative64 { Value = IntOr(v, TxtFire,      "Fire Resist",      curFir), DamageType = _lastNative64.DamageReductions[2].DamageType });
+            user.Lightning = DamageUser.From64(true, new DamageNative64 { Value = IntOr(v, TxtLightning, "Lightning Resist", curLig), DamageType = _lastNative64.DamageReductions[3].DamageType });
+            int curEdv = current.ElementalDamage?.Value ?? 0;
+            user.ElementalDamage = DamageUser.From64(false, new DamageNative64 { Value = IntOr(v, TxtElementalDamage, "Elemental Damage", curEdv), DamageType = _lastNative64.WeaponAdditionalDamage.DamageType });
+        }
+        else
+        {
+            user.Generic   = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtGeneric,   "Generic Resist",   curGen), DamageType = _lastNative.DamageReductions[0].DamageType });
+            user.Poison    = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtPoison,    "Poison Resist",    curPoi), DamageType = _lastNative.DamageReductions[1].DamageType });
+            user.Fire      = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtFire,      "Fire Resist",      curFir), DamageType = _lastNative.DamageReductions[2].DamageType });
+            user.Lightning = new DamageUser(true, new DamageNative { Value = IntOr(v, TxtLightning, "Lightning Resist", curLig), DamageType = _lastNative.DamageReductions[3].DamageType });
+            int curEdv = current.ElementalDamage?.Value ?? 0;
+            user.ElementalDamage = new DamageUser(false, new DamageNative { Value = IntOr(v, TxtElementalDamage, "Elemental Damage", curEdv), DamageType = _lastNative.WeaponAdditionalDamage.DamageType });
+        }
 
         // Quality
         user.Quality1 = ByteOr(v, TxtQuality1, "Quality 1", current.Quality1);
@@ -529,49 +588,82 @@ public partial class ItemEditView : UserControl
 
         try
         {
-            // Convert to native, preserving padding/pointers from last read
-            ItemNative native = Base.ItemToNative(user);
-            native._InstancePad = _lastNative._InstancePad;
-            native.R0 = _lastNative.R0;
-            native.R1 = _lastNative.R1;
-            native.R2 = _lastNative.R2;
-            native.Flags = _lastNative.Flags;
-            native.AdditionalAllowedUpgradeResistancePoints = _lastNative.AdditionalAllowedUpgradeResistancePoints;
-            native.RequirementLevelOverride = _lastNative.RequirementLevelOverride;
-            native.PrimaryColorSet = _lastNative.PrimaryColorSet;
-            native.SecondaryColorSet = _lastNative.SecondaryColorSet;
-            native.PrimaryColorSets = _lastNative.PrimaryColorSets;
-            native.SecondaryColorSets = _lastNative.SecondaryColorSets;
-            // Untouched colour boxes keep the item's own override bytes verbatim.
-            if (!color1Edited) native.PrimaryColorOverride   = _lastNative.PrimaryColorOverride;
-            if (!color2Edited) native.SecondaryColorOverride = _lastNative.SecondaryColorOverride;
-            // Editing one color of an item with no overrides would turn the
-            // other black in game; give it its default as an override.
-            ItemColors.KeepOtherDefault(ref native, _lastNative, color1Edited, color2Edited);
-            native.ShopMinimumSellWorth = _lastNative.ShopMinimumSellWorth;
-            native.MaxRandomElementalDamageMultiplier = _lastNative.MaxRandomElementalDamageMultiplier;
-            native.FolderID = _lastNative.FolderID;
-            native.UserID = _lastNative.UserID;
-            native.DroppedLocation = _lastNative.DroppedLocation;
-            native.BaseEquipmentName = _lastNative.BaseEquipmentName;
+            if (is64)
+            {
+                ItemNative64 native64 = Base.ItemToNative64(user);
+                if (string.IsNullOrWhiteSpace(TxtEquipmentTemplate.Text))
+                    native64.EquipmentTemplate = _lastNative64.EquipmentTemplate;
+                native64._InstancePad = _lastNative64._InstancePad;
+                native64.R0 = _lastNative64.R0;
+                native64.R1 = _lastNative64.R1;
+                native64.R2 = _lastNative64.R2;
+                native64.Flags = _lastNative64.Flags;
+                native64.AdditionalAllowedUpgradeResistancePoints = _lastNative64.AdditionalAllowedUpgradeResistancePoints;
+                native64.RequirementLevelOverride = _lastNative64.RequirementLevelOverride;
+                native64.PrimaryColorSet = _lastNative64.PrimaryColorSet;
+                native64.SecondaryColorSet = _lastNative64.SecondaryColorSet;
+                native64.PrimaryColorSets = _lastNative64.PrimaryColorSets;
+                native64.SecondaryColorSets = _lastNative64.SecondaryColorSets;
+                if (!color1Edited) native64.PrimaryColorOverride   = _lastNative64.PrimaryColorOverride;
+                if (!color2Edited) native64.SecondaryColorOverride = _lastNative64.SecondaryColorOverride;
+                ItemColors.KeepOtherDefault(ref native64, _lastNative64, color1Edited, color2Edited);
+                native64.ShopMinimumSellWorth = _lastNative64.ShopMinimumSellWorth;
+                native64.MaxRandomElementalDamageMultiplier = _lastNative64.MaxRandomElementalDamageMultiplier;
+                native64.FolderID = _lastNative64.FolderID;
+                native64.UserID = _lastNative64.UserID;
+                native64.DroppedLocation = _lastNative64.DroppedLocation;
+                native64.BaseEquipmentName = _lastNative64.BaseEquipmentName;
 
-            // Write strings. Try in-place first (fastest, safest for game
-            // memory manager); if the new string doesn't fit, fall back to
-            // WriteUni which allocates a new buffer. Without the fallback,
-            // typing a name longer than the original silently no-ops.
-            native.EquipmentName = WriteStringWithFallback(_lastNative.EquipmentName, user.ItemName ?? "", "EquipmentName");
-            // Watermark.Apply appends "[Grandeu Reforged]" once, and
-            // returns the text unchanged if it's already there — so an item
-            // only ever grows its Description buffer on the first edit.
-            native.Description   = WriteStringWithFallback(_lastNative.Description,   Watermark.Apply(ColorMarkup.NormalizeNewlines(user.Description)), "Description");
-            native.ForgerName    = WriteStringWithFallback(_lastNative.ForgerName,    user.ForgerName ?? "",  "ForgerName");
+                bool nameChanged = !string.IsNullOrEmpty(TxtItemName.Text);
+                bool descChanged = !string.IsNullOrEmpty(TxtDescription.Text);
+                bool forgerChanged = !string.IsNullOrEmpty(TxtForgerName.Text);
+                string rawDesc = ColorMarkup.NormalizeNewlines(user.Description);
+                string markedDesc = Watermark.Apply(rawDesc);
+                string compactDesc = Watermark.ApplyCompact(rawDesc);
+                int descRoom = _lastNative64.Description.Address >= 0x10000L ? _lastNative64.Description.MaximumLength : 0;
+                string finalDesc = (markedDesc.Length + 1 <= descRoom || !Watermark.Enabled) ? markedDesc
+                                 : (compactDesc != rawDesc && compactDesc.Length + 1 <= descRoom) ? compactDesc
+                                 : rawDesc;
 
-            byte[] bytes = Base.Push(native);
-            Base.Instance.WriteMemory(Address, bytes);
+                native64.EquipmentName = WriteStringInPlace64(_lastNative64.EquipmentName, user.ItemName ?? "", nameChanged);
+                native64.Description   = WriteStringInPlace64(_lastNative64.Description,   finalDesc, descChanged || (Watermark.Enabled && finalDesc != curDescription));
+                native64.ForgerName    = WriteStringInPlace64(_lastNative64.ForgerName,    user.ForgerName ?? "", forgerChanged);
+
+                Base.Instance.WriteMemory(Address, Base.Push(native64));
+            }
+            else
+            {
+                ItemNative native = Base.ItemToNative(user);
+                native._InstancePad = _lastNative._InstancePad;
+                native.R0 = _lastNative.R0;
+                native.R1 = _lastNative.R1;
+                native.R2 = _lastNative.R2;
+                native.Flags = _lastNative.Flags;
+                native.AdditionalAllowedUpgradeResistancePoints = _lastNative.AdditionalAllowedUpgradeResistancePoints;
+                native.RequirementLevelOverride = _lastNative.RequirementLevelOverride;
+                native.PrimaryColorSet = _lastNative.PrimaryColorSet;
+                native.SecondaryColorSet = _lastNative.SecondaryColorSet;
+                native.PrimaryColorSets = _lastNative.PrimaryColorSets;
+                native.SecondaryColorSets = _lastNative.SecondaryColorSets;
+                if (!color1Edited) native.PrimaryColorOverride   = _lastNative.PrimaryColorOverride;
+                if (!color2Edited) native.SecondaryColorOverride = _lastNative.SecondaryColorOverride;
+                ItemColors.KeepOtherDefault(ref native, _lastNative, color1Edited, color2Edited);
+                native.ShopMinimumSellWorth = _lastNative.ShopMinimumSellWorth;
+                native.MaxRandomElementalDamageMultiplier = _lastNative.MaxRandomElementalDamageMultiplier;
+                native.FolderID = _lastNative.FolderID;
+                native.UserID = _lastNative.UserID;
+                native.DroppedLocation = _lastNative.DroppedLocation;
+                native.BaseEquipmentName = _lastNative.BaseEquipmentName;
+
+                native.EquipmentName = WriteStringWithFallback(_lastNative.EquipmentName, user.ItemName ?? "", "EquipmentName");
+                native.Description   = WriteStringWithFallback(_lastNative.Description,   Watermark.Apply(ColorMarkup.NormalizeNewlines(user.Description)), "Description");
+                native.ForgerName    = WriteStringWithFallback(_lastNative.ForgerName,    user.ForgerName ?? "",  "ForgerName");
+
+                byte[] bytes = Base.Push(native);
+                Base.Instance.WriteMemory(Address, bytes);
+            }
 
             StatusText.Text = $"{Base.Truncate(ItemDisplayName)} — updated";
-            // Reload so placeholders reflect the new state and the boxes clear
-            // — lets the user immediately edit again without re-selecting.
             Refresh();
         }
         catch (Exception ex)
@@ -588,8 +680,10 @@ public partial class ItemEditView : UserControl
         if (result != MessageBoxResult.Yes) return;
         try
         {
-            if (!VerifyStillSameItem(out _)) return;
-            int size = Marshal.SizeOf(typeof(ItemNative));
+            bool is64 = Base.Instance.TargetIs64Bit;
+            if (is64) { if (!VerifyStillSameItem64(out _)) return; }
+            else      { if (!VerifyStillSameItem(out _)) return; }
+            int size = is64 ? Marshal.SizeOf(typeof(ItemNative64)) : Marshal.SizeOf(typeof(ItemNative));
             byte[] zeros = new byte[size];
             Base.Instance.WriteMemory(Address, zeros);
             StatusText.Text = "Deleted (zeroed)";
@@ -728,9 +822,19 @@ public partial class ItemEditView : UserControl
             // Read current item state so we know which fields are non-zero.
             // MAX only fills the form (UPDATE does the write), but populating
             // it from a DIFFERENT item than the one on screen would mislead.
-            if (!VerifyStillSameItem(out ItemNative liveNow)) return;
-            _lastNative = liveNow;
-            ItemUser cur = Base.ItemToUser(_lastNative);
+            ItemUser cur;
+            if (Base.Instance.TargetIs64Bit)
+            {
+                if (!VerifyStillSameItem64(out ItemNative64 live64)) return;
+                _lastNative64 = live64;
+                cur = Base.ItemToUser(_lastNative64);
+            }
+            else
+            {
+                if (!VerifyStillSameItem(out ItemNative liveNow)) return;
+                _lastNative = liveNow;
+                cur = Base.ItemToUser(_lastNative);
+            }
 
             // Always-apply: hero/tower stats + strings.
             Set(TxtHeroHealth,  cfg.HeroHealth);
@@ -754,7 +858,10 @@ public partial class ItemEditView : UserControl
             {
                 try
                 {
-                    byte[]? b = Base.Instance.ReadMemory(Address + DupeMemory.WeaponTypeItemOffset(Address), 1);
+                    int wtOff = Base.Instance.TargetIs64Bit
+                        ? (DDLayout.X64.EquipWeaponType - DDLayout.X64.ItemNativeOffset)
+                        : DupeMemory.WeaponTypeItemOffset(unchecked((int)Address));
+                    byte[]? b = Base.Instance.ReadMemory(Address + wtOff, 1);
                     if (b != null && b.Length > 0) wt = b[0];
                 }
                 catch { }

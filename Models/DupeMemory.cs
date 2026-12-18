@@ -20,8 +20,14 @@ internal readonly record struct DupeSession(int Pid, long Generation)
 // WeaponType is null when unknown (template sources).
 internal sealed record DupeSourceShape(string ClassPath, string ArchetypePath, int EquipmentType, int? WeaponType)
 {
-    // 2 = same base item, 1 = same kind, 0 = neither. `item` is the ItemNative address.
-    public int Match(int item)
+    // 2 = same base item, 1 = same kind, 0 = neither. `item` is the ItemNative(64) address.
+    public int Match(long item)
+    {
+        if (Base.Instance.TargetIs64Bit) return Match64(item);
+        return Match32(unchecked((int)item));
+    }
+
+    private int Match32(int item)
     {
         try
         {
@@ -32,6 +38,23 @@ internal sealed record DupeSourceShape(string ClassPath, string ArchetypePath, i
             if (Base.Instance.ReadMemory(obj + 0xDA, 1)[0] != EquipmentType) return 0;
             if (WeaponType is int weapon && EquipmentType == (int)global::EquipmentType.Weapon &&
                 Base.Instance.ReadMemory(obj + DupeMemory.WeaponTypeOffset(obj), 1)[0] != weapon) return 0;
+            return 1;
+        }
+        catch { return 0; }
+    }
+
+    private int Match64(long item)
+    {
+        try
+        {
+            long obj = item - DDLayout.X64.ItemNativeOffset;
+            if (DupeMemory.ClassPath64(obj) != ClassPath) return 0;
+            long archetype = Base.Instance.ReadPtr(item);
+            if (ArchetypePath.Length > 0 && GameChain.IsGamePtr64(archetype) && GameReflection64.ObjectPath(archetype) == ArchetypePath) return 2;
+            byte eqType = Base.Instance.ReadMemory(obj + 0x112, 1)[0];
+            if (eqType != EquipmentType) return 0;
+            if (WeaponType is int weapon && EquipmentType == (int)global::EquipmentType.Weapon &&
+                Base.Instance.ReadMemory(obj + DupeMemory.WeaponTypeOffset64(obj), 1)[0] != weapon) return 0;
             return 1;
         }
         catch { return 0; }
@@ -52,6 +75,61 @@ internal static class DupeMemory
 
     // The same byte relative to the item (ItemNative) address = object + 0x38.
     public static int WeaponTypeItemOffset(int item) => WeaponTypeOffset(unchecked(item - 0x38)) - 0x38;
+
+    public static int WeaponTypeOffset64(long obj)
+    {
+        int o = GameReflection64.FieldOffset(obj, "weaponType");
+        return o > 0 ? o : DDLayout.X64.EquipWeaponType;
+    }
+
+    public static int WeaponTypeItemOffset64(long item)
+        => WeaponTypeOffset64(item - DDLayout.X64.ItemNativeOffset) - DDLayout.X64.ItemNativeOffset;
+
+    public static bool IsObject64(long p)
+    {
+        if (!GameChain.IsGamePtr64(p) || (p & 7) != 0) return false;
+        long vt = Base.Instance.ReadPtr(p);
+        if (!Base.Instance.IsCodePtr(vt)) return false;
+        return GameChain.IsGamePtr64(Base.Instance.ReadPtr(p + DDLayout.X64.UObjectClass));
+    }
+
+    public static ItemNative64 ReadItem64(long address)
+    {
+        if (!IsObject64(address - DDLayout.X64.ItemNativeOffset))
+            throw new InvalidDataException("Item object is no longer available.");
+        var n = Base.Push<ItemNative64>(Base.Instance.ReadMemory(address, Marshal.SizeOf<ItemNative64>()));
+        if (!IsObject64(n.EquipmentTemplate) || !Enum.IsDefined(n.EquipmentType) || n.EquipmentType == EquipmentType.All ||
+            n.Level < 0 || n.MaxEquipmentLevel < 0 || n.Level > 1000000 || n.MaxEquipmentLevel > 1000000)
+            throw new InvalidDataException("Item layout could not be verified. Rescan before copying.");
+        return n;
+    }
+
+    public static List<long> ReadArray64(long address, int limit)
+    {
+        if (!Base.Instance.ReadTArray(address, out long data, out int count, out int max))
+            throw new InvalidDataException("Equipment list is not available yet.");
+        if (count < 0 || count > limit || max < count || max > limit || (count > 0 && !GameChain.IsGamePtr64(data)))
+            throw new InvalidDataException("Equipment list is not available yet.");
+        if (count == 0) return new();
+        byte[] b = Base.Instance.ReadMemory(data, count * 8);
+        var result = new List<long>(count);
+        for (int i = 0; i < count; i++)
+        {
+            long p = BitConverter.ToInt64(b, i * 8);
+            if (GameChain.IsGamePtr64(p)) result.Add(p);
+        }
+        return result;
+    }
+
+    public static string ReadString64(long field)
+    {
+        if (!Base.Instance.ReadTArray(field, out long p, out int count, out int max))
+            throw new InvalidDataException("Text is not available yet.");
+        if (count == 0) return "";
+        if (count < 0 || count > 16384 || max < count || max > 1048576 || !GameChain.IsGamePtr64(p))
+            throw new InvalidDataException("Text is not available yet.");
+        return Encoding.Unicode.GetString(Base.Instance.ReadMemory(p, count * 2)).TrimEnd('\0');
+    }
 
     public static bool IsObject(int p)
     {
@@ -127,18 +205,48 @@ internal static class DupeMemory
         return mask;
     }
 
+    public static uint InstanceStateMask64(long sample)
+    {
+        uint mask = 0;
+        foreach (var (name, fallback) in InstanceStateBits)
+        {
+            var bf = GameReflection64.BoolField(sample, name);
+            mask |= bf.offset == 0xE0 ? bf.mask : fallback;
+        }
+        return mask;
+    }
+
     public static int MergeFlags(int sourceFlags, int targetFlags, uint instanceMask)
         => unchecked((int)(((uint)sourceFlags & ~instanceMask) | ((uint)targetFlags & instanceMask)));
 
     // "UDKGame.HeroEquipment_Familiar_Melee" for a live UObject ("?" if unreadable).
     public static string ClassPath(int obj) => IsObject(obj) ? GameReflection.ObjectPath(GameChain.RdInt(obj + 0x34)) : "?";
 
-    // The class of an item's archetype (ItemNative.EquipmentTemplate is the
-    // first field at the item address). A copy makes the target claim this
-    // archetype, so the target OBJECT must already be of this class: the
-    // engine never changes an object's class, and familiar / crown / rune
-    // subclasses carry fields beyond ItemNative the target would not have.
+    public static string ClassPath64(long obj)
+        => IsObject64(obj) ? GameReflection64.ObjectPath(Base.Instance.ReadPtr(obj + DDLayout.X64.UObjectClass)) : "?";
+
     public static string ArchetypeClassPath(int itemAddress) => ClassPath(GameChain.RdInt(itemAddress));
+
+    public static string ArchetypeClassPath64(long itemAddress) => ClassPath64(Base.Instance.ReadPtr(itemAddress));
+
+    public static string ItemName(long address)
+    {
+        string name = ItemNameOrEmpty(address);
+        return name.Length == 0 ? "Unnamed item" : name;
+    }
+
+    public static string ItemNameOrEmpty(long address)
+    {
+        try
+        {
+            string raw = Base.Instance.TargetIs64Bit
+                ? ItemNames.DisplayName64(address - DDLayout.X64.ItemNativeOffset)
+                : ItemNames.DisplayName(unchecked((int)address - 0x38));
+            string name = Watermark.StripColorTags(raw);
+            return string.IsNullOrWhiteSpace(name) ? "" : name;
+        }
+        catch { return ""; }
+    }
 
     // A template reference is "<class path> <object path>" (Key); first token.
     public static string TemplateClassPath(string reference)
@@ -148,26 +256,6 @@ internal static class DupeMemory
     }
 
     public static string ClassLeaf(string classPath) => classPath[(classPath.LastIndexOf('.') + 1)..];
-
-    public static string ItemName(int address)
-    {
-        string name = ItemNameOrEmpty(address);
-        return name.Length == 0 ? "Unnamed item" : name;
-    }
-
-    // Same resolver as the Forge cards (custom → rolled base name →
-    // archetype), color tags stripped, so every tab agrees on what an item
-    // is called. "" when the item has no readable name (never throws) — for
-    // callers with their own fallback.
-    public static string ItemNameOrEmpty(int address)
-    {
-        try
-        {
-            string name = Watermark.StripColorTags(ItemNames.DisplayName(unchecked(address - 0x38)));
-            return string.IsNullOrWhiteSpace(name) ? "" : name;
-        }
-        catch { return ""; }
-    }
 }
 
 // On-demand only; caller holds MainWindow's scan gate on a worker thread.
@@ -177,6 +265,7 @@ internal sealed class DupeReferenceResolver
 {
     private readonly DupeSession _session = DupeSession.Current;
     private readonly CancellationToken _cancel;
+    private readonly bool _is64 = Base.Instance.TargetIs64Bit;
     private readonly Dictionary<int, string> _names = new();
     private int _namesData, _namesCount, _objectsAddress;
 
@@ -191,11 +280,12 @@ internal sealed class DupeReferenceResolver
     private void FindGlobals()
     {
         Check();
-        // GameReflection's bootstrap is the only source (2026-10-28): pin,
-        // every signature site and a data-section scan, validated and in
-        // agreement. This resolver's own first-hit module sweep is gone — it
-        // took whichever header matched first, unvalidated beyond its shape.
-        // objectsHeader 0 is allowed: observed references are tried first.
+        if (_is64)
+        {
+            if (GameReflection64.ObjectsHeader == 0)
+                throw new InvalidOperationException("This game build's item names could not be resolved. No template was applied.");
+            return;
+        }
         if (!GameReflection.TryGetGlobals(out int namesData, out int namesCount, out int objectsHeader))
             throw new InvalidOperationException("This game build's item names could not be resolved. No template was applied.");
         _namesData = namesData; _namesCount = namesCount; _objectsAddress = objectsHeader;
@@ -266,24 +356,31 @@ internal sealed class DupeReferenceResolver
         return string.Join('.', parts);
     }
 
-    public string Key(int obj)
+    public string Key(long obj)
     {
         Check();
         if (obj == 0) return "";
-        string path = Path(obj);
-        string cls = Path(GameChain.RdInt(obj + 0x34));
+        if (_is64)
+        {
+            string k = GameReflection64.ObjectKey(obj);
+            if (k.Length == 0) throw new InvalidDataException("Item reference is no longer loaded.");
+            return k;
+        }
+        int o32 = unchecked((int)obj);
+        string path = Path(o32);
+        string cls = Path(GameChain.RdInt(o32 + 0x34));
         return cls + " " + path;
     }
 
-    public int[] Resolve(string[] keys, IProgress<string>? progress, IEnumerable<int>? observed = null)
+    public long[] Resolve(string[] keys, IProgress<string>? progress, IEnumerable<long>? observed = null)
     {
         Check();
+        if (_is64) return Resolve64(keys, progress, observed);
         var wanted = keys.Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
         var found = new Dictionary<string, int>(StringComparer.Ordinal);
-        // Observe first: a matching target already carries most/all references.
-        // Only an explicit copy action may request the slower catalogue walk.
-        foreach (int obj in (observed ?? []).Where(p => p != 0).Distinct())
+        foreach (long obj64 in (observed ?? []).Where(p => p != 0).Distinct())
         {
+            int obj = unchecked((int)obj64);
             try { string key = Key(obj); if (wanted.Contains(key)) found[key] = obj; }
             catch (OperationCanceledException) { throw; }
             catch { }
@@ -292,8 +389,6 @@ internal sealed class DupeReferenceResolver
         if (found.Count != wanted.Count && !TryHeader(_objectsAddress, out data, out count))
             throw new InvalidOperationException("This game build's item catalogue could not be resolved.");
         var leaves = wanted.Select(k => k[(k.LastIndexOf('.') + 1)..]).ToHashSet(StringComparer.Ordinal);
-        // 4096-pointer chunks and no per-chunk sleep (2026-09-27): the old
-        // 256-chunk loop with Thread.Sleep(1) took ~15 s over ~250k objects.
         for (int offset = 0; offset < count && found.Count < wanted.Count; offset += 4096)
         {
             Check();
@@ -319,12 +414,40 @@ internal sealed class DupeReferenceResolver
         if (found.Count != wanted.Count)
             throw new InvalidOperationException("The template's item type or damage type is not loaded in this game. " +
                 "Load an item of that type in the current game and retry. Nothing was written.");
-        var result = keys.Select(k => k.Length == 0 ? 0 : found[k]).ToArray();
+        var result = keys.Select(k => k.Length == 0 ? 0L : (long)(uint)found[k]).ToArray();
         for (int i = 0; i < keys.Length; i++)
             if (Key(result[i]) != keys[i]) throw new InvalidOperationException("Item references changed. Retry the copy.");
-        // A damaged/hand-edited template must not turn an arbitrary UObject
-        // into an equipment archetype, or a non-UClass into a damage type.
-        DupeMemory.ReadItem(unchecked(result[0] + 0x38));
+        DupeMemory.ReadItem(unchecked((int)result[0] + 0x38));
+        for (int i = 1; i < keys.Length; i++)
+            if (result[i] != 0 && !keys[i].StartsWith("Core.Class ", StringComparison.Ordinal))
+                throw new InvalidDataException("A template damage reference is not a class.");
+        return result;
+    }
+
+    private long[] Resolve64(string[] keys, IProgress<string>? progress, IEnumerable<long>? observed)
+    {
+        var wanted = keys.Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+        var found = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (long obj in (observed ?? []).Where(p => p != 0).Distinct())
+        {
+            try { string key = Key(obj); if (wanted.Contains(key)) found[key] = obj; }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+        }
+        if (found.Count < wanted.Count)
+        {
+            var remaining = wanted.Where(k => !found.ContainsKey(k)).ToHashSet(StringComparer.Ordinal);
+            foreach (var kv in GameReflection64.ResolveObjectKeys(remaining, progress, _cancel))
+                found[kv.Key] = kv.Value;
+        }
+        Check();
+        if (found.Count != wanted.Count)
+            throw new InvalidOperationException("The template's item type or damage type is not loaded in this game. " +
+                "Load an item of that type in the current game and retry. Nothing was written.");
+        var result = keys.Select(k => k.Length == 0 ? 0L : found[k]).ToArray();
+        for (int i = 0; i < keys.Length; i++)
+            if (Key(result[i]) != keys[i]) throw new InvalidOperationException("Item references changed. Retry the copy.");
+        DupeMemory.ReadItem64(result[0] + DDLayout.X64.ItemNativeOffset);
         for (int i = 1; i < keys.Length; i++)
             if (result[i] != 0 && !keys[i].StartsWith("Core.Class ", StringComparison.Ordinal))
                 throw new InvalidDataException("A template damage reference is not a class.");

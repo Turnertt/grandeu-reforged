@@ -164,7 +164,7 @@ internal static class ItemCard
             if (c != 0) return c;
             c = string.Compare(a.Name ?? "", b.Name ?? "", StringComparison.OrdinalIgnoreCase);
             if (c != 0) return c;
-            c = ((uint)a.Address).CompareTo((uint)b.Address);
+            c = ((ulong)a.Address).CompareTo((ulong)b.Address);
             if (c != 0) return c;
             return string.CompareOrdinal(a.Key, b.Key);
         });

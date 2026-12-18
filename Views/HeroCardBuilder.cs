@@ -10,7 +10,7 @@ namespace Modinator.Views;
 
 internal sealed class HeroEquippedSlot
 {
-    public int Address { get; init; }
+    public long Address { get; init; }
     public ItemUser User { get; init; } = new();
     public string Name { get; init; } = "";
     public ItemIconSpec? Icon { get; init; }
@@ -22,9 +22,9 @@ internal sealed class HeroEquippedSlot
 
 internal sealed class HeroCardData
 {
-    public int Pri { get; init; }
-    public int HeroAddress { get; init; }
-    public int NativeAddress { get; init; }
+    public long Pri { get; init; }
+    public long HeroAddress { get; init; }
+    public long NativeAddress { get; init; }
     public string? PlayerName { get; init; }
     public string HeroName { get; init; } = "";
     public string ClassName { get; init; } = "Hero";

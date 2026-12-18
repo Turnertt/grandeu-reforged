@@ -26,11 +26,9 @@ internal class Scanner
 		}
 	}
 
-#if ARM64_BUILD
-	// 64-bit MEMORY_BASIC_INFORMATION layout. The target (DunDefGame.exe) is a
-	// 32-bit emulated process under Prism, but VirtualQueryEx returns the
-	// caller's-bitness struct, so on ARM64 we must use the 48-byte layout with
-	// 8-byte pointers, the PartitionId word, and a SIZE_T RegionSize.
+	// 64-bit MEMORY_BASIC_INFORMATION layout (48 bytes). Both x64 and ARM64
+	// builds are 64-bit processes, so VirtualQueryEx always returns the 64-bit
+	// struct regardless of whether the target DunDefGame.exe is 32-bit or 64-bit.
 	[StructLayout(LayoutKind.Sequential)]
 	private struct INFORMATION
 	{
@@ -43,33 +41,22 @@ internal class Scanner
 		public uint State;
 		public uint Protect;
 		public uint Type;
-		public int RegionSize => (int)RegionSizeNative.ToInt64();
+		public int RegionSize => (int)Math.Min(RegionSizeNative.ToInt64(), int.MaxValue);
 	}
-#else
-	[StructLayout(LayoutKind.Sequential, Pack = 1)]
-	private struct INFORMATION
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct MODULEINFO
 	{
-		public IntPtr BaseAddress;
-
-		public IntPtr AllocationBase;
-
-		public uint AllocationProtect;
-
-		public int RegionSize;
-
-		public uint State;
-
-		public uint Protect;
-
-		public uint Type;
+		public IntPtr lpBaseOfDll;
+		public uint SizeOfImage;
+		public IntPtr EntryPoint;
 	}
-#endif
 
 	public ProgressChangeDG ProgressChangeEvent;
 
 	private readonly List<PAGE> _Pages;
 
-	private List<int> _Results;
+	private List<long> _Results;
 
 	private int PID;
 
@@ -88,17 +75,35 @@ internal class Scanner
 	// Changes on every successful attach, even if Windows reuses a PID/handle.
 	public long AttachmentGeneration { get; private set; }
 
+	// Target process bitness and main-module bounds, detected at attach time.
+	// A 64-bit GrandeuReforged process can inspect both 32-bit and 64-bit DD1.
+	public bool TargetIs64Bit { get; private set; }
+	public int PtrSize => TargetIs64Bit ? 8 : 4;
+	public int TArraySize => TargetIs64Bit ? 16 : 12;
+	public long ModuleBase { get; private set; } = 0x00400000L;
+	public int ModuleSize { get; private set; } = 0x01C00000;
+
 	public PAGE[] Pages => _Pages.ToArray();
 
+	public long[] Results64
+	{
+		get => _Results.ToArray();
+		set => _Results = new List<long>(value);
+	}
+
+	// Legacy int[] projection (kept for 32-bit raw search compatibility).
 	public int[] Results
 	{
 		get
 		{
-			return _Results.ToArray();
+			var arr = new int[_Results.Count];
+			for (int i = 0; i < _Results.Count; i++) arr[i] = unchecked((int)_Results[i]);
+			return arr;
 		}
 		set
 		{
-			_Results = new List<int>(value);
+			_Results = new List<long>(value.Length);
+			for (int i = 0; i < value.Length; i++) _Results.Add((uint)value[i]);
 		}
 	}
 
@@ -107,7 +112,7 @@ internal class Scanner
 	public Scanner(ProgressChangeDG progressChange)
 	{
 		_Pages = new List<PAGE>();
-		_Results = new List<int>();
+		_Results = new List<long>();
 		ProgressChangeEvent = progressChange;
 	}
 
@@ -126,9 +131,41 @@ internal class Scanner
 		}
 		else
 		{
+			DetectTargetLayout(Handle);
 			AttachmentGeneration++;
 			_Data = new byte[0];
 		}
+	}
+
+	private void DetectTargetLayout(IntPtr handle)
+	{
+		bool is64 = false;
+		try
+		{
+			if (IsWow64Process(handle, out bool wow64))
+				is64 = !wow64;
+		}
+		catch { is64 = false; }
+
+		TargetIs64Bit = is64;
+		ModuleBase = is64 ? 0x140000000L : 0x00400000L;
+		ModuleSize = is64 ? 0x02000000 : 0x01C00000;
+
+		try
+		{
+			var mods = new IntPtr[1];
+			uint flags = is64 ? 0x02u : 0x01u; // LIST_MODULES_64BIT / LIST_MODULES_32BIT
+			if (EnumProcessModulesEx(handle, mods, (uint)IntPtr.Size, out _, flags) && mods[0] != IntPtr.Zero)
+			{
+				if (GetModuleInformation(handle, mods[0], out MODULEINFO mi, (uint)Marshal.SizeOf<MODULEINFO>()))
+				{
+					long b = mi.lpBaseOfDll.ToInt64();
+					if (b > 0) ModuleBase = b;
+					if (mi.SizeOfImage > 0x10000) ModuleSize = (int)Math.Min(mi.SizeOfImage, int.MaxValue);
+				}
+			}
+		}
+		catch { /* keep safe non-ASLR fallback */ }
 	}
 
 	public void CloseProcess()
@@ -142,6 +179,26 @@ internal class Scanner
 		_Search = Array.Empty<byte>();
 	}
 
+	public bool IsHeapPtr(long p)
+	{
+		if (TargetIs64Bit)
+		{
+			ulong u = (ulong)p;
+			return u >= 0x0000000000100000UL && u < 0x00007FFFFFFFFFFFUL;
+		}
+		else
+		{
+			ulong u = (ulong)p;
+			return u >= 0x01000000UL && u < 0xFFFE0000UL;
+		}
+	}
+
+	public bool IsCodePtr(long p)
+	{
+		long b = ModuleBase;
+		return p >= b && p < b + ModuleSize;
+	}
+
 	public void ScanPages()
 	{
 		if (Handle == IntPtr.Zero)
@@ -150,25 +207,24 @@ internal class Scanner
 		}
 		_Pages.Clear();
 		Scanning = true;
-		int num = default(int);
-		while (true)
+		ulong cursor = 0;
+		ulong limit = TargetIs64Bit ? 0x00007FFFFFFFFFFFUL : 0x000000007FFFFFFFUL;
+		int mbiSize = Marshal.SizeOf<INFORMATION>();
+		while (cursor < limit)
 		{
 			INFORMATION information = default(INFORMATION);
-			if (QueryEx(Handle, num, ref information, Marshal.SizeOf<INFORMATION>()) == 0)
+			if (QueryExNative(Handle, new IntPtr((long)cursor), ref information, (UIntPtr)mbiSize) == UIntPtr.Zero)
 			{
 				break;
 			}
-			if ((ulong)information.State == 4096 && (ulong)information.Type == 131072 && (ulong)information.Protect == 4 && information.RegionSize != 0)
+			long regSize = information.RegionSizeNative.ToInt64();
+			if ((ulong)information.State == 4096 && (ulong)information.Type == 131072 && (ulong)information.Protect == 4 && regSize > 0 && regSize <= 64 * 1024 * 1024)
 			{
-				List<PAGE> pages = _Pages;
-				PAGE item = new PAGE(information.BaseAddress, information.RegionSize);
-				pages.Add(item);
+				_Pages.Add(new PAGE(information.BaseAddress, (int)regSize));
 			}
-			if ((long)(uint)(information.BaseAddress.ToInt32() + information.RegionSize) > 2147483647L)
-			{
-				break;
-			}
-			num = information.BaseAddress.ToInt32() + information.RegionSize;
+			ulong next = (ulong)information.BaseAddress.ToInt64() + (ulong)Math.Max(regSize, 0x1000L);
+			if (next <= cursor || next > limit) break;
+			cursor = next;
 		}
 		Scanning = false;
 	}
@@ -192,16 +248,16 @@ internal class Scanner
 			int size = page.Size;
 			if (size >= search.Length + index)
 			{
-				int num2 = page.Base.ToInt32();
+				long baseAddr = page.Base.ToInt64();
 				Array.Resize(ref _Data, size);
-				if (ReadMem(Handle, num2, _Data, _Data.Length, ref length))
+				if (ReadMem(Handle, baseAddr, _Data, _Data.Length, ref length))
 				{
 					int num3 = length - search.Length;
 					for (int j = index; ((step >> 31) ^ j) <= ((step >> 31) ^ num3); j += step)
 					{
 						if (ScanData(j))
 						{
-							_Results.Add(num2 + j);
+							_Results.Add(baseAddr + j);
 						}
 					}
 				}
@@ -321,20 +377,17 @@ internal class Scanner
 		return false;
 	}
 
-	public byte[] ReadMemory(int address, int length)
+	public byte[] ReadMemory(long address, int length)
 	{
 		if (Handle == IntPtr.Zero)
 		{
 			throw new InvalidOperationException();
 		}
-		// NOTE: negative int32 addresses are valid on LARGEADDRESSAWARE processes
-		// like DunDefGame.exe, which allocates in the 2–4 GB range. Do not reject
-		// them — ReadProcessMemory handles the full address space.
 		if (length < 1)
 		{
 			throw new ArgumentOutOfRangeException();
 		}
-		byte[] array = new byte[length - 1 + 1];
+		byte[] array = new byte[length];
 		int length2 = default(int);
 		if (!ReadMem(Handle, address, array, array.Length, ref length2))
 		{
@@ -343,19 +396,67 @@ internal class Scanner
 		return array;
 	}
 
-	public void WriteMemory(int address, byte[] data)
+	public byte[] ReadMemory(int address, int length)
+		=> ReadMemory((long)(uint)address, length);
+
+	public byte[]? TryReadMemory(long address, int length)
+	{
+		if (Handle == IntPtr.Zero || address <= 0 || length < 1) return null;
+		byte[] array = new byte[length];
+		int read = 0;
+		if (!ReadMem(Handle, address, array, length, ref read) || read < length)
+			return null;
+		return array;
+	}
+
+	public long ReadPtr(long address)
+	{
+		int sz = PtrSize;
+		byte[]? b = TryReadMemory(address, sz);
+		if (b == null) return 0;
+		return sz == 8 ? BitConverter.ToInt64(b, 0) : (long)BitConverter.ToUInt32(b, 0);
+	}
+
+	public bool ReadTArray(long address, out long data, out int count, out int max)
+	{
+		data = 0; count = 0; max = 0;
+		int sz = TArraySize;
+		byte[]? b = TryReadMemory(address, sz);
+		if (b == null) return false;
+		if (sz == 8 + 8)
+		{
+			data = BitConverter.ToInt64(b, 0);
+			count = BitConverter.ToInt32(b, 8);
+			max = BitConverter.ToInt32(b, 12);
+		}
+		else
+		{
+			data = BitConverter.ToUInt32(b, 0);
+			count = BitConverter.ToInt32(b, 4);
+			max = BitConverter.ToInt32(b, 8);
+		}
+		return true;
+	}
+
+	public uint ReadU32(long address)
+	{
+		byte[]? b = TryReadMemory(address, 4);
+		return b == null ? 0u : BitConverter.ToUInt32(b, 0);
+	}
+
+	public int ReadI32(long address)
+	{
+		byte[]? b = TryReadMemory(address, 4);
+		return b == null ? 0 : BitConverter.ToInt32(b, 0);
+	}
+
+	public void WriteMemory(long address, byte[] data)
 	{
 		if (Handle == IntPtr.Zero)
 		{
 			throw new InvalidOperationException();
 		}
-		// Every item/hero/misc edit funnels through here, so this is the one
-		// place to snapshot the DD1 save file before the session's FIRST
-		// write can be persisted by the game. One bool after the first call;
-		// never throws (SaveBackup swallows its own I/O errors).
 		Modinator.SaveBackup.OnGameWrite();
-		// NOTE: negative int32 addresses are valid on LARGEADDRESSAWARE processes
-		// like DunDefGame.exe (allocates in 2-4 GB range). Do not reject them.
 		if (data.Length == 0)
 		{
 			throw new ArgumentOutOfRangeException();
@@ -367,7 +468,10 @@ internal class Scanner
 		}
 	}
 
-	public int Alloc(int length)
+	public void WriteMemory(int address, byte[] data)
+		=> WriteMemory((long)(uint)address, data);
+
+	public long Alloc64(int length)
 	{
 		if (Handle == IntPtr.Zero)
 		{
@@ -377,29 +481,33 @@ internal class Scanner
 		{
 			throw new ArgumentOutOfRangeException();
 		}
-		int num = AllocEx(Handle, 0, length, 12288, 4).ToInt32();
-		if (num == 0)
+		IntPtr ptr = AllocExNative(Handle, IntPtr.Zero, (UIntPtr)length, 12288, 4);
+		if (ptr == IntPtr.Zero)
 		{
 			throw new Exception(Marshal.GetLastWin32Error().ToString());
 		}
-		return num;
+		return ptr.ToInt64();
 	}
 
-	public void Free(int address)
+	public int Alloc(int length) => unchecked((int)Alloc64(length));
+
+	public void Free(long address)
 	{
 		if (Handle == IntPtr.Zero)
 		{
 			throw new InvalidOperationException();
 		}
-		if (address < 0)
+		if (address <= 0)
 		{
 			throw new ArgumentOutOfRangeException();
 		}
-		if (!FreeEx(Handle, address, 0, 32768))
+		if (!FreeExNative(Handle, new IntPtr(address), UIntPtr.Zero, 32768))
 		{
 			throw new Exception(Marshal.GetLastWin32Error().ToString());
 		}
 	}
+
+	public void Free(int address) => Free((long)(uint)address);
 
 	public void Suspend()
 	{
@@ -461,71 +569,56 @@ internal class Scanner
 	[DllImport("kernel32.dll", SetLastError = true)]
 	private static extern int ResumeThread(IntPtr handle);
 
-#if ARM64_BUILD
-	// ARM64 native -> emulated-x86 target. Zero-extend int@base via uint to a
-	// 64-bit IntPtr; sign-extension would push DD1's high-half (>= 2 GB)
-	// addresses into kernel space and the call would be rejected.
+	[DllImport("kernel32.dll", SetLastError = true)]
+	private static extern bool IsWow64Process(IntPtr hProcess, out bool wow64Process);
+
+	[DllImport("psapi.dll", SetLastError = true)]
+	private static extern bool EnumProcessModulesEx(IntPtr hProcess, [Out] IntPtr[] lphModule, uint cb, out uint lpcbNeeded, uint dwFilterFlag);
+
+	[DllImport("psapi.dll", SetLastError = true)]
+	private static extern bool GetModuleInformation(IntPtr hProcess, IntPtr hModule, out MODULEINFO lpmodinfo, uint cb);
+
+	// Zero-extend 32-bit int addresses via uint so high-half (>= 2 GB) DD1 x86
+	// addresses never sign-extend into kernel space on 64-bit hosts.
 	private static IntPtr Z(int v) => (IntPtr)(uint)v;
 
 	[DllImport("kernel32.dll", EntryPoint = "VirtualQueryEx", SetLastError = true)]
 	[SuppressUnmanagedCodeSecurity]
 	private static extern UIntPtr QueryExNative(IntPtr handle, IntPtr addr, ref INFORMATION info, UIntPtr length);
 
-	private static int QueryEx(IntPtr handle, int @base, ref INFORMATION info, int length)
-		=> (int)QueryExNative(handle, Z(@base), ref info, (UIntPtr)length).ToUInt64();
-
 	[DllImport("kernel32.dll", EntryPoint = "VirtualAllocEx", SetLastError = true)]
 	private static extern IntPtr AllocExNative(IntPtr handle, IntPtr addr, UIntPtr length, int type, int protect);
 
-	private static IntPtr AllocEx(IntPtr handle, int address, int length, int type, int protect)
-		=> AllocExNative(handle, Z(address), (UIntPtr)length, type, protect);
-
 	[DllImport("kernel32.dll", EntryPoint = "VirtualFreeEx", SetLastError = true)]
 	private static extern bool FreeExNative(IntPtr handle, IntPtr addr, UIntPtr length, int type);
-
-	private static bool FreeEx(IntPtr handle, int address, int length, int type)
-		=> FreeExNative(handle, Z(address), (UIntPtr)length, type);
 
 	[DllImport("kernel32.dll", EntryPoint = "ReadProcessMemory", SetLastError = true)]
 	[SuppressUnmanagedCodeSecurity]
 	private static extern bool ReadMemNative(IntPtr handle, IntPtr addr, byte[] data, UIntPtr nSize, out UIntPtr nRead);
 
-	public static bool ReadMem(IntPtr handle, int @base, byte[] data, int dataLength, ref int length)
+	public static bool ReadMem(IntPtr handle, long @base, byte[] data, int dataLength, ref int length)
 	{
-		bool ok = ReadMemNative(handle, Z(@base), data, (UIntPtr)dataLength, out var nRead);
+		bool ok = ReadMemNative(handle, new IntPtr(@base), data, (UIntPtr)dataLength, out var nRead);
 		length = (int)nRead.ToUInt64();
 		return ok;
 	}
+
+	public static bool ReadMem(IntPtr handle, int @base, byte[] data, int dataLength, ref int length)
+		=> ReadMem(handle, (long)(uint)@base, data, dataLength, ref length);
 
 	[DllImport("kernel32.dll", EntryPoint = "WriteProcessMemory", SetLastError = true)]
 	[SuppressUnmanagedCodeSecurity]
 	private static extern bool WriteMemNative(IntPtr handle, IntPtr addr, byte[] data, UIntPtr nSize, out UIntPtr nWritten);
 
-	public static bool WriteMem(IntPtr handle, int @base, byte[] data, int dataLength, ref int length)
+	public static bool WriteMem(IntPtr handle, long @base, byte[] data, int dataLength, ref int length)
 	{
-		bool ok = WriteMemNative(handle, Z(@base), data, (UIntPtr)dataLength, out var nWritten);
+		bool ok = WriteMemNative(handle, new IntPtr(@base), data, (UIntPtr)dataLength, out var nWritten);
 		length = (int)nWritten.ToUInt64();
 		return ok;
 	}
-#else
-	[DllImport("kernel32.dll", EntryPoint = "VirtualQueryEx")]
-	[SuppressUnmanagedCodeSecurity]
-	private static extern int QueryEx(IntPtr handle, int @base, ref INFORMATION information, int length);
 
-	[DllImport("kernel32.dll", EntryPoint = "VirtualAllocEx")]
-	private static extern IntPtr AllocEx(IntPtr handle, int address, int length, int type, int protect);
-
-	[DllImport("kernel32.dll", EntryPoint = "VirtualFreeEx")]
-	private static extern bool FreeEx(IntPtr handle, int address, int length, int type);
-
-	[DllImport("kernel32.dll", EntryPoint = "ReadProcessMemory", SetLastError = true)]
-	[SuppressUnmanagedCodeSecurity]
-	public static extern bool ReadMem(IntPtr handle, int @base, byte[] data, int dataLength, ref int length);
-
-	[DllImport("kernel32.dll", EntryPoint = "WriteProcessMemory", SetLastError = true)]
-	[SuppressUnmanagedCodeSecurity]
-	public static extern bool WriteMem(IntPtr handle, int @base, byte[] data, int dataLength, ref int length);
-#endif
+	public static bool WriteMem(IntPtr handle, int @base, byte[] data, int dataLength, ref int length)
+		=> WriteMem(handle, (long)(uint)@base, data, dataLength, ref length);
 
 	[DllImport("kernel32.dll")]
 	private static extern bool CloseHandle(IntPtr handle);

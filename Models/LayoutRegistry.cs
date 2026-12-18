@@ -165,6 +165,125 @@ internal static class LayoutRegistry
     };
 
     public static readonly Row[] Rows = BuildRows();
+    private static Row[] ActiveRows => Base.Instance.TargetIs64Bit ? Rows64 : Rows;
+
+    private static readonly (string tool, int delta, string game, uint mask)[] ItemMap64 =
+    {
+        ("EquipmentTemplate", 0, "ObjectArchetype", 0), ("R0", 0, "StatModifiers", 0),
+        ("DamageReductions", 0, "DamageReductions", 0),
+        ("WeaponDamageBonus", 0, "WeaponDamageBonus", 0), ("WeaponNumberOfProjectilesBonus", 0, "WeaponNumberOfProjectilesBonus", 0),
+        ("WeaponSpeedOfProjectilesBonus", 0, "WeaponSpeedOfProjectilesBonus", 0),
+        ("WeaponAdditionalDamage", 0, "WeaponAdditionalDamageType", 0), ("WeaponAdditionalDamage", 8, "WeaponAdditionalDamageAmount", 0),
+        ("WeaponDrawScaleMultiplier", 0, "WeaponDrawScaleMultiplier", 0),
+        ("MaxRandomElementalDamageMultiplier", 0, "MaxRandomElementalDamageMultiplier", 0),
+        ("WeaponSwingSpeedMultiplier", 0, "WeaponSwingSpeedMultiplier", 0),
+        ("Flags", 0, "bCanBeUpgraded", 0x8), ("Flags", 0, "bIsLocked", 0x8000),
+        ("WeaponReloadSpeedBonus", 0, "WeaponReloadSpeedBonus", 0), ("WeaponKnockbackBonus", 0, "WeaponKnockbackBonus", 0),
+        ("WeaponAltDamageBonus", 0, "WeaponAltDamageBonus", 0), ("WeaponBlockingBonus", 0, "WeaponBlockingBonus", 0),
+        ("WeaponClipAmmoBonus", 0, "WeaponClipAmmoBonus", 0),
+        ("AdditionalAllowedUpgradeResistancePoints", 0, "AdditionalAllowedUpgradeResistancePoints", 0),
+        ("RequirementLevelOverride", 0, "RequirementLevelOverride", 0), ("WeaponChargeSpeedBonus", 0, "WeaponChargeSpeedBonus", 0),
+        ("WeaponShotsPerSecondBonus", 0, "WeaponShotsPerSecondBonus", 0),
+        ("NameIndex_Base", 0, "NameIndex_Base", 0), ("NameIndex_QualityDescriptor", 0, "NameIndex_QualityDescriptor", 0),
+        ("NameIndex_DamageReduction", 0, "NameIndex_DamageReduction", 0),
+        ("PrimaryColorSet", 0, "PrimaryColorSet", 0), ("SecondaryColorSet", 0, "SecondaryColorSet", 0),
+        ("R1", 0, "bCantBeDropped", 0), ("R1", 1, "bCantBeSold", 0), ("R1", 2, "bAutoLockInItemBox", 0),
+        ("Mystery", 0, "bDidOnetimeEffect", 0), ("ManualLR", 0, "ManualLR", 0), ("EquipmentType", 0, "EquipmentType", 0),
+        ("R2", 0, "bHideQualityDescriptors", 0), ("R2", 1, "bEquipmentFeatureByte1", 0), ("R2", 2, "bEquipmentFeatureByte2", 0),
+        ("PrimaryColorSets", 0, "PrimaryColorSets", 0), ("SecondaryColorSets", 0, "SecondaryColorSets", 0),
+        ("PrimaryColorOverride", 0, "PrimaryColorOverride", 0), ("SecondaryColorOverride", 0, "SecondaryColorOverride", 0),
+        ("MaximumSellWorth", 0, "MaximumSellWorth", 0), ("MinimumSellWorth", 0, "MinimumSellWorth", 0),
+        ("ShopMinimumSellWorth", 0, "ShopMinimumSellWorth", 0), ("MaxEquipmentLevel", 0, "MaxEquipmentLevel", 0),
+        ("EquipmentName", 0, "UserEquipmentName", 0), ("Description", 0, "EquipmentDescription", 0),
+        ("_InstancePad", 0, "StatEquipmentIDs", 0), ("_InstancePad", 40, "StatEquipmentTiers", 0),
+        ("_InstancePad", 80, "QualityBeamColorOverride", 0), ("_InstancePad", 96, "FeatureArray", 0),
+        ("_InstancePad", 136, "EquipmentTimeStamp", 0), ("_InstancePad", 152, "EquipmentFeatureString", 0),
+        ("_InstancePad", 168, "equipmentTemplateUniqueID", 0),
+        ("ForgerName", 0, "UserForgerName", 0), ("DroppedLocation", 0, "DroppedLocation", 0), ("FolderID", 0, "FolderID", 0),
+        ("Level", 0, "Level", 0), ("StoredMana", 0, "StoredMana", 0), ("UserID", 0, "UserID", 0),
+        ("MyRatingPercent", 0, "MyRatingPercent", 0), ("MyRating", 0, "MyRating", 0),
+        ("EquipmentID1", 0, "EquipmentID1", 0), ("EquipmentID2", 0, "EquipmentID2", 0),
+        ("BaseEquipmentName", 0, "EquipmentName", 0),
+    };
+
+    private static readonly (string tool, int delta, string game)[] HeroMap64 =
+    {
+        ("StatModifiers", 0x00, "HeroHealthModifier"), ("StatModifiers", 0x04, "HeroSpeedModifier"),
+        ("StatModifiers", 0x08, "HeroDamageModifier"), ("StatModifiers", 0x0C, "HeroCastingModifier"),
+        ("StatModifiers", 0x10, "HeroAbilityOneModifier"), ("StatModifiers", 0x14, "HeroAbilityTwoModifier"),
+        ("StatModifiers", 0x18, "HeroDefenseHealthModifier"), ("StatModifiers", 0x1C, "HeroDefenseAttackRateModifier"),
+        ("StatModifiers", 0x20, "HeroDefenseDamageModifier"), ("StatModifiers", 0x24, "HeroDefenseAreaOfEffectModifier"),
+        ("Level", 0, "HeroLevel"), ("MaxLevel", 0, "HeroLevelCap"), ("MaxDemoLevel", 0, "HeroLevelCapDemo"),
+        ("Experience", 0, "HeroExperience"),
+        ("R1", 0, "ManaPower"), ("R1", 4, "LastPawnHealth"), ("R1", 8, "MyHeroIconMatInst"),
+        ("R1", 16, "MyTalkingHeroIconMatInst"), ("R1", 24, "MyTalkingIconMatInst"), ("R1", 32, "ColorableMiniMapIconMatInst"),
+        ("R1", 40, "GUID1"), ("R1", 44, "GUID2"), ("R1", 48, "GUID3"), ("R1", 52, "GUID4"),
+        ("HeroName", 0, "HeroName"), ("R2", 0, "colorTemplates"),
+        ("Color1", 0, "color1"), ("Color2", 0, "color2"), ("Color3", 0, "color3"),
+    };
+
+    private static Row[] BuildRows64()
+    {
+        var l = DDLayout.X64;
+        var rows = new List<Row>
+        {
+            new("Engine", "Actor", "WorldInfo", l.ActorWorldInfo, 0, "Floor / Auto-Kill"),
+            new("Engine", "Actor", "LifeSpan", l.ActorLifeSpan, 0, "Auto-Kill, enemy towers"),
+            new("Engine", "Actor", "bHidden", l.ActorFlags, 0x4, "Floor (by name)"),
+            new("Engine", "Actor", "bDeleteMe", l.ActorFlags, 0x10, "Floor (by name)"),
+            new("Engine", "Pawn", "Controller", l.PawnController, 0, "Mana"),
+            new("Engine", "Pawn", "NextPawn", l.PawnNextPawn, 0, "Auto-Kill pawn walk"),
+            new("Engine", "Pawn", "PlayerReplicationInfo", l.PawnPRI, 0, "Auto-Kill hero protection"),
+            new("Engine", "Pawn", "Health", l.PawnHealth, 0, "Auto-Kill"),
+            new("Engine", "Pawn", "HealthMax", l.PawnHealthMax, 0, "Auto-Kill"),
+            new("Engine", "WorldInfo", "PawnList", l.WorldInfoPawnList, 0, "Auto-Kill pawn walk"),
+            new("Engine", "WorldInfo", "TimeDilation", l.WorldInfoTimeDilation, 0, "Game speed"),
+            new("Engine", "WorldInfo", "Game", l.WorldInfoGame, 0, "Enemy towers"),
+            new("Engine", "WorldInfo", "GRI", l.WorldInfoGRI, 0, "Level flags, Max Tower Units, MP"),
+            new("Engine", "GameReplicationInfo", "PRIArray", l.GriPRIArray, 0, "Multiplayer (by name)"),
+            new("Engine", "PlayerController", "Player", l.PlayerControllerPlayer, 0, "Local player check"),
+            new("Engine", "LocalPlayer", "ViewportClient", l.LocalPlayerViewportClient, 0, "Local player check"),
+            new("Engine", "PlayerReplicationInfo", "PlayerName", l.PriPlayerName, 0, "Multiplayer (by name)"),
+            new("UDKGame", "DunDefPlayerController", "ManaPower", l.ControllerManaPower, 0, "Mana (by name)"),
+            new("UDKGame", "DunDefPlayerController", "MaxManaPower", l.ControllerMaxManaPower, 0, "Mana (by name)"),
+            new("UDKGame", "DunDefGameReplicationInfo", "MaxTowerUnits", l.GriMaxTowerUnits, 0, "Max Tower Units (by name)"),
+            new("UDKGame", "DunDefGameReplicationInfo", "IsLobbyLevel", l.GriLevelFlagsOffset, l.GriIsLobbyMask, "Auto-Kill level check (by name)"),
+            new("UDKGame", "DunDefGameReplicationInfo", "IsGameplayLevel", l.GriLevelFlagsOffset, l.GriIsGameplayMask, "Auto-Kill level check (by name)"),
+            new("UDKGame", "Main", "TargetableActors", l.MainTargetableActors, 0, "Enemy towers (by name)"),
+            new("UDKGame", "DunDefDamageableTarget", "TargetingTeam", l.DamageableTargetingTeam, 0, "Enemy towers (by name)"),
+            new("UDKGame", "DunDefViewportClient", "TheHeroManager", l.ViewportHeroManager, 0, "Forge / Hero (by name)"),
+            new("UDKGame", "DunDefHeroManager", "ItemFolders", l.HeroMgrItemFolders, 0, "Forge folders (by name)"),
+            new("UDKGame", "DunDefHeroManager", "LocalLoadedHeroes", l.HeroMgrLocalLoadedHeroes, 0, "Hero / Forge (by name)"),
+            new("UDKGame", "DunDefHeroManager", "ActiveHeroes", l.HeroMgrActiveHeroes, 0, "Hero / Forge (by name)"),
+            new("UDKGame", "DunDefHeroManager", "ItemBoxEquipments", l.HeroMgrItemBoxEquipments, 0, "Forge item box (by name)"),
+            new("UDKGame", "DunDefHero", "HeroClassDisplayName", l.HeroClassDisplayName, 0, "Hero cards (by name)"),
+            new("UDKGame", "DunDefHero", "HeroEquipments", l.HeroEquipments, 0, "Hero / Forge / Dupe (by name)"),
+            new("UDKGame", "DunDefHero", "HeroWeaponEquipment", l.HeroWeaponEquipment, 0, "Hero / Dupe (by name)"),
+            new("UDKGame", "DunDefHero", "BasedOnHeroTemplate", l.HeroBasedOnTemplate, 0, "Hero cards (by name)"),
+            new("UDKGame", "DunDefPlayerReplicationInfo", "myHero", l.PriMyHero, 0, "Multiplayer (by name)"),
+            new("UDKGame", "DunDefDroppedEquipment", "MyEquipmentObject", l.DroppedEquipObject, 0, "Floor (by name)"),
+            new("UDKGame", "DunDefDroppedEquipment", "DoFadeOut", l.DroppedEquipFlags, 0x8, "Floor (by name)"),
+            new("UDKGame", "DunDefDroppedEquipment", "bTransferredToItemBox", l.DroppedEquipFlags, 0x10, "Floor (by name)"),
+            new("UDKGame", "DunDefDroppedEquipment", "bAutoDestroyed", l.DroppedEquipFlags, 0x20, "Floor (by name)"),
+            new("UDKGame", "HeroEquipment", "weaponType", l.EquipWeaponType, 0, "MAX weapon gate, dupe ranking (by name)"),
+            new("UDKGame", "HeroEquipment", "RandomBaseNames", l.EquipRandomBaseNames, 0, "Item names (by name)"),
+        };
+        foreach (var (tool, delta, game, mask) in ItemMap64)
+        {
+            int at = Base.OffsetOf<ItemNative64>(tool) + delta;
+            rows.Add(new("UDKGame", "HeroEquipment", game, l.ItemNativeOffset + at, mask, "Item Edit / Bulk Edit / Dupe / MAX (fixed block)",
+                         Block.Item, at, delta == 0 ? tool : $"{tool}+{delta}"));
+        }
+        foreach (var (tool, delta, game) in HeroMap64)
+        {
+            int at = Base.OffsetOf<HeroNative64>(tool) + delta;
+            rows.Add(new("UDKGame", "DunDefHero", game, l.HeroNativeOffset + at, 0, "Hero Edit (fixed block)",
+                         Block.Hero, at, delta == 0 ? tool : $"{tool}+0x{delta:X}"));
+        }
+        return rows.ToArray();
+    }
+
+    public static readonly Row[] Rows64 = BuildRows64();
 
     private static Row[] BuildRows()
     {
@@ -225,6 +344,12 @@ internal static class LayoutRegistry
                 attempt = ++_attempts;
             }
 
+            if (Base.Instance.TargetIs64Bit)
+            {
+                Ensure64(now, attempt);
+                return;
+            }
+
             // A retry re-walks first: class lookups read the last walk's
             // snapshot, and a class missing from it (attached while the game
             // was still loading its packages) stays missing until something
@@ -257,8 +382,55 @@ internal static class LayoutRegistry
                 foreach (var kv in sizes) _liveSizes[kv.Key] = kv.Value;
                 _decided = !transient;
                 _retryAt = transient ? System.Environment.TickCount64 + 5_000 : 0;
-                Summarize();
+                Summarize(Rows, includeSizes: true);
             }
+        }
+    }
+
+    private static void Ensure64((int pid, long gen) now, int attempt)
+    {
+        if (attempt > 1) GameReflection64.RefreshClasses();
+        bool transient = false;
+        var classes = new Dictionary<string, (long cls, string why)>();
+        var verdicts = new Dictionary<(string, string), Verdict>();
+        foreach (var r in Rows64)
+        {
+            string key = r.Package + "." + r.Class;
+            if (!classes.TryGetValue(key, out var hit))
+            {
+                long c = GameReflection64.ClassByName(r.Package, r.Class, out string why);
+                classes[key] = hit = (c, why);
+            }
+            if (hit.cls == 0)
+            {
+                if (attempt < NotLoadedRetries) transient = true;
+                verdicts[(r.Class, r.Field)] = new(Kind.Unknown, -1, 0, hit.why);
+                continue;
+            }
+            if (r.Mask != 0)
+            {
+                var (off, mask) = GameReflection64.ClassBoolField(hit.cls, r.Field);
+                verdicts[(r.Class, r.Field)] = off < 0
+                    ? new(Kind.Unknown, -1, 0, "no bool property by that name")
+                    : new(off == r.Expected && mask == r.Mask ? Kind.Match : Kind.Moved, off, mask, "");
+            }
+            else
+            {
+                int at = GameReflection64.ClassFieldOffset(hit.cls, r.Field);
+                verdicts[(r.Class, r.Field)] = at < 0
+                    ? new(Kind.Unknown, -1, 0, "no property by that name")
+                    : new(at == r.Expected ? Kind.Match : Kind.Moved, at, 0, "");
+            }
+        }
+        lock (_gate)
+        {
+            if (now != _session) return;
+            _verdicts.Clear();
+            foreach (var kv in verdicts) _verdicts[kv.Key] = kv.Value;
+            _liveSizes.Clear();
+            _decided = !transient;
+            _retryAt = transient ? System.Environment.TickCount64 + 5_000 : 0;
+            Summarize(Rows64, includeSizes: false);
         }
     }
 
@@ -310,12 +482,12 @@ internal static class LayoutRegistry
 
     private static string Where(int offset, uint mask) => mask != 0 ? $"+0x{offset:X}:0x{mask:X}" : $"+0x{offset:X}";
 
-    private static void Summarize()
+    private static void Summarize(Row[] rows, bool includeSizes)
     {
         int match = 0;
         var moved = new List<string>();
         var unknown = new List<string>();
-        foreach (var r in Rows)
+        foreach (var r in rows)
         {
             var v = _verdicts[(r.Class, r.Field)];
             string name = $"{r.Class}.{r.Field}";
@@ -324,21 +496,23 @@ internal static class LayoutRegistry
                 moved.Add($"MOVED   {name,-48} tool {Where(r.Expected, r.Mask),-14} game {Where(v.Actual, v.ActualMask),-14} [{r.Consumer}]");
             else unknown.Add($"unknown {name,-48} {v.Reason}");
         }
-        // Unknowns are usually one cause for many rows (waiting / off): name the causes, not every row.
-        var causes = Rows.Select(r => _verdicts[(r.Class, r.Field)]).Where(v => v.Kind == Kind.Unknown)
+        var causes = rows.Select(r => _verdicts[(r.Class, r.Field)]).Where(v => v.Kind == Kind.Unknown)
                          .GroupBy(v => v.Reason).Select(g => $"{g.Count()} {g.Key}");
-        _summary = $"Layout: {match}/{Rows.Length} match" +
+        string arch = Base.Instance.TargetIs64Bit ? " (64-bit)" : "";
+        _summary = $"Layout{arch}: {match}/{rows.Length} match" +
                    (moved.Count > 0 ? $", {moved.Count} MOVED" : "") +
                    (unknown.Count > 0 ? $", unknown: {string.Join(", ", causes)}" : "");
 
-        var sizes = ClassSizes.Select(s =>
-            !_liveSizes.TryGetValue(s.cls, out int live) || live < 0 ? $"{s.cls} ?"
-            : live == s.size ? $"{s.cls} 0x{live:X}" : $"{s.cls} 0x{live:X} (was 0x{s.size:X} — GREW/SHRANK)");
         var lines = new List<string> { _summary };
         lines.AddRange(moved);
-        // Every row unknown for one reason (splash screen, reader off) needs no per-row list.
         if (unknown.Count > 0 && match + moved.Count > 0) lines.AddRange(unknown);
-        if (_liveSizes.Count > 0) lines.Add("sizes: " + string.Join(" · ", sizes));
+        if (includeSizes && _liveSizes.Count > 0)
+        {
+            var sizes = ClassSizes.Select(s =>
+                !_liveSizes.TryGetValue(s.cls, out int live) || live < 0 ? $"{s.cls} ?"
+                : live == s.size ? $"{s.cls} 0x{live:X}" : $"{s.cls} 0x{live:X} (was 0x{s.size:X} — GREW/SHRANK)");
+            lines.Add("sizes: " + string.Join(" · ", sizes));
+        }
         _report = string.Join("\n", lines);
 
         if (_summary != _logged)
@@ -373,7 +547,7 @@ internal static class LayoutRegistry
     {
         var v = Of(cls, field);
         if (!v.IsMoved) return "";
-        var r = Rows.First(x => x.Class == cls && x.Field == field);
+        var r = ActiveRows.First(x => x.Class == cls && x.Field == field);
         return $"{cls}.{field} moved to {Where(v.Actual, v.ActualMask)} on this game build (tool uses {Where(r.Expected, r.Mask)})";
     }
 
@@ -383,30 +557,18 @@ internal static class LayoutRegistry
         lock (_gate) return Same() && _liveSizes.TryGetValue(cls, out int s) ? s : -1;
     }
 
-    // ── Item / hero block write gate ───────────────────────────────────
-    //
-    // ItemNative / HeroNative are fixed [StructLayout] mirrors written whole.
-    // If a patch moves a field INSIDE the block, a whole-struct write lands
-    // every later value in the wrong place. Refuse only on a positive Moved
-    // verdict, naming the field; Unknown keeps today's behavior (reflection
-    // is legitimately off at the splash screen — refusing every edit there
-    // would turn a diagnostic into an outage). Reads are never gated.
-    public static bool ItemBlockOk(out string why) => BlockOk(Block.Item, ItemBase, "Item editing", out why);
+    public static bool ItemBlockOk(out string why) => BlockOk(Block.Item, DDLayout.Current.ItemNativeOffset, "Item editing", out why);
 
-    // Hero offsets are compared relative to HeroHealthModifier (the block's
-    // first field): a field inserted BEFORE the block shifts it whole, and
-    // the hero readers follow it by name (HeroFields) — only a shift inside
-    // the block breaks a whole-struct write.
     public static bool HeroBlockOk(out string why)
     {
-        int heroBase = TryActual("DunDefHero", "HeroHealthModifier", out int b, out _) ? b : HeroBase;
+        int heroBase = TryActual("DunDefHero", "HeroHealthModifier", out int b, out _) ? b : DDLayout.Current.HeroNativeOffset;
         return BlockOk(Block.Hero, heroBase, "Hero editing", out why);
     }
 
     private static bool BlockOk(Block block, int blockBase, string feature, out string why)
     {
         why = "";
-        foreach (var r in Rows)
+        foreach (var r in ActiveRows)
         {
             if (r.Block != block) continue;
             // Every RESOLVED row, Match included: when the hero block's base

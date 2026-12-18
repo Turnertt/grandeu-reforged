@@ -18,16 +18,19 @@ namespace Modinator;
 // editor addresses can also come from raw memory-scan hits.
 internal readonly struct ItemIdentity
 {
-    public readonly int Template;
+    public readonly long Template;
     public readonly int Id1;
     public readonly int Id2;
 
-    public ItemIdentity(int template, int id1, int id2)
+    public ItemIdentity(long template, int id1, int id2)
     {
         Template = template; Id1 = id1; Id2 = id2;
     }
 
     public static ItemIdentity Of(in ItemNative n)
+        => new((uint)n.EquipmentTemplate, n.EquipmentID1, n.EquipmentID2);
+
+    public static ItemIdentity Of(in ItemNative64 n)
         => new(n.EquipmentTemplate, n.EquipmentID1, n.EquipmentID2);
 
     public bool HasIds => Id1 != 0 || Id2 != 0;
@@ -35,7 +38,33 @@ internal readonly struct ItemIdentity
     public bool Matches(in ItemNative live)
     {
         if (HasIds) return live.EquipmentID1 == Id1 && live.EquipmentID2 == Id2;
+        return (uint)live.EquipmentTemplate == Template;
+    }
+
+    public bool Matches(in ItemNative64 live)
+    {
+        if (HasIds) return live.EquipmentID1 == Id1 && live.EquipmentID2 == Id2;
         return live.EquipmentTemplate == Template;
+    }
+
+    public static bool TryReadLive(long itemAddr, out ItemIdentity id)
+    {
+        id = default;
+        try
+        {
+            if (Base.Instance.TargetIs64Bit)
+            {
+                var n = Base.Push<ItemNative64>(Base.Instance.ReadMemory(itemAddr, System.Runtime.InteropServices.Marshal.SizeOf(typeof(ItemNative64))));
+                id = Of(n);
+            }
+            else
+            {
+                var n = Base.Push<ItemNative>(Base.Instance.ReadMemory(itemAddr, System.Runtime.InteropServices.Marshal.SizeOf(typeof(ItemNative))));
+                id = Of(n);
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     // User-facing reason a write was refused. One home so the editor, the

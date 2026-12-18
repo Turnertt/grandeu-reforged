@@ -9,7 +9,7 @@ rem     build.bat
 
 set "SCRIPT_DIR=%~dp0"
 set "CSPROJ=%SCRIPT_DIR%Modinator.csproj"
-set "PUBLISH_DIR=%SCRIPT_DIR%bin\Release\net8.0-windows\win-x86\publish"
+set "PUBLISH_DIR=%SCRIPT_DIR%bin\Release\net8.0-windows\win-x64\publish"
 set "OUTPUT_DIR=%SCRIPT_DIR%output"
 set "OUTPUT_EXE=%OUTPUT_DIR%\GrandeuReforged.exe"
 
@@ -23,9 +23,9 @@ if errorlevel 1 (
 rem Stop any running copy so the build can replace the file.
 taskkill /F /IM GrandeuReforged.exe >nul 2>&1
 
-echo Building Grandeu: Reforged (Release, win-x86, single-file, framework-dependent)...
+echo Building Grandeu: Reforged (Release, win-x64, single-file, framework-dependent)...
 
-dotnet publish "%CSPROJ%" -c Release -r win-x86 -p:SelfContained=false -p:PublishSingleFile=true
+dotnet publish "%CSPROJ%" -c Release -r win-x64 -p:SelfContained=false -p:PublishSingleFile=true
 if errorlevel 1 (
     echo ERROR: dotnet publish failed.
     exit /b 1
@@ -42,7 +42,7 @@ copy /Y "%PUBLISH_DIR%\GrandeuReforged.exe" "%OUTPUT_EXE%" >nul
 
 echo.
 echo Done. %OUTPUT_EXE%
-echo End-users need the .NET 8 Desktop Runtime (x86):
+echo End-users need the .NET 8 Desktop Runtime (x64):
 echo   https://dotnet.microsoft.com/download/dotnet/8.0
 
 endlocal

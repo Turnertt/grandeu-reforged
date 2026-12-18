@@ -9,8 +9,9 @@ namespace Modinator.Views;
 
 public partial class HeroEditView : UserControl
 {
-    private int Address;
+    private long Address;
     private HeroNative NativeData;
+    private HeroNative64 NativeData64;
     private string? OriginalName;
 
     // Suppress live-swatch updates while we're populating the boxes in
@@ -19,7 +20,7 @@ public partial class HeroEditView : UserControl
     private HeroPortraitSpec? _basePortraitSpec;
     private int _portraitVersion;
 
-    public HeroEditView(int address, string name)
+    public HeroEditView(long address, string name)
     {
         InitializeComponent();
         // Hero Search scans on the UI thread, so the layout check may not
@@ -35,11 +36,28 @@ public partial class HeroEditView : UserControl
         _suppressSwatch = true;
         try
         {
-            int length = Marshal.SizeOf(typeof(HeroNative));
-            byte[] data = Base.Instance.ReadMemory(Address, length);
-            NativeData = Base.Push<HeroNative>(data);
-            var u = Base.HeroToUser(NativeData);
-            OriginalName = Base.ReadUni<HeroNative>(Address, "HeroName");
+            HeroUser u;
+            int level, maxLevel;
+            if (Base.Instance.TargetIs64Bit)
+            {
+                int length = Marshal.SizeOf(typeof(HeroNative64));
+                byte[] data = Base.Instance.ReadMemory(Address, length);
+                NativeData64 = Base.Push<HeroNative64>(data);
+                u = Base.HeroToUser(NativeData64);
+                OriginalName = Base.ReadHeroString(Address, "HeroName");
+                level = NativeData64.Level;
+                maxLevel = NativeData64.MaxLevel;
+            }
+            else
+            {
+                int length = Marshal.SizeOf(typeof(HeroNative));
+                byte[] data = Base.Instance.ReadMemory(Address, length);
+                NativeData = Base.Push<HeroNative>(data);
+                u = Base.HeroToUser(NativeData);
+                OriginalName = Base.ReadUni<HeroNative>(unchecked((int)Address), "HeroName");
+                level = NativeData.Level;
+                maxLevel = NativeData.MaxLevel;
+            }
 
             // Stats / name fields: show the current value as a grey hint and
             // leave the box empty so the user can type without clearing first.
@@ -70,31 +88,31 @@ public partial class HeroEditView : UserControl
             TxtColor3G.Text = u.Color3?.G.ToString() ?? "0";
             TxtColor3B.Text = u.Color3?.B.ToString() ?? "0";
 
-            // Resolve HeroHealthModifier offset by name so HeroEditView still finds
-            // the UDunDefHero UObject if a future DD1 patch shifts the hero block.
-            int nativeOff = HeroFields.Fallback.Native;
+            int nativeOff = Base.Instance.TargetIs64Bit ? HeroFields.Fallback64.Native : HeroFields.Fallback.Native;
             try
             {
-                int heroCls = GameReflection.ClassByName("UDKGame", "DunDefHero", out _);
+                long heroCls = GameReflection.ClassByName64("UDKGame", "DunDefHero", out _);
                 if (heroCls != 0)
                 {
-                    int byName = GameReflection.ClassFieldOffset(heroCls, "HeroHealthModifier", out bool torn);
+                    int byName = GameReflection.ClassFieldOffset64(heroCls, "HeroHealthModifier", out bool torn);
                     if (!torn && byName > 0) nativeOff = byName;
                 }
             }
             catch { }
-            int heroObj = unchecked(Address - nativeOff);
-            _basePortraitSpec = HeroPortraitSpec.FromLive(heroObj, NativeData);
+            long heroObj = Address - nativeOff;
+            _basePortraitSpec = Base.Instance.TargetIs64Bit
+                ? HeroPortraitSpec.FromLive64(heroObj, NativeData64)
+                : HeroPortraitSpec.FromLive(unchecked((int)heroObj), NativeData);
             TxtPreviewName.Text = Watermark.StripColorTags(string.IsNullOrWhiteSpace(OriginalName) ? "Hero" : OriginalName);
-            TxtPreviewMeta.Text = $"Lv {NativeData.Level} / {NativeData.MaxLevel}";
+            TxtPreviewMeta.Text = $"Lv {level} / {maxLevel}";
             HeroPreviewBar.Visibility = Visibility.Visible;
 
             // Bind class-specific Skill 1 & Skill 2 icons (live EquipmentStatIcons/StatIcons[4..5], fallback class map)
             string heroClass = "";
             try
             {
-                var hf = HeroFields.Of(heroObj);
-                heroClass = GameChain.ReadFString(heroObj + hf.ClassDisplayName);
+                var hf = HeroFields.Of64(heroObj);
+                heroClass = GameChain.ReadFString64(heroObj + hf.ClassDisplayName);
             }
             catch { }
             var (fb1, fb2) = Behaviors.GameIcon.HeroAbilityKeys(heroClass);
@@ -132,11 +150,22 @@ public partial class HeroEditView : UserControl
         HeroUser current;
         try
         {
-            int size = Marshal.SizeOf(typeof(HeroNative));
-            byte[] cur = Base.Instance.ReadMemory(Address, size);
-            NativeData = Base.Push<HeroNative>(cur);
-            OriginalName = Base.ReadUni<HeroNative>(Address, "HeroName");
-            current = Base.HeroToUser(NativeData);
+            if (Base.Instance.TargetIs64Bit)
+            {
+                int size = Marshal.SizeOf(typeof(HeroNative64));
+                byte[] cur = Base.Instance.ReadMemory(Address, size);
+                NativeData64 = Base.Push<HeroNative64>(cur);
+                OriginalName = Base.ReadHeroString(Address, "HeroName");
+                current = Base.HeroToUser(NativeData64);
+            }
+            else
+            {
+                int size = Marshal.SizeOf(typeof(HeroNative));
+                byte[] cur = Base.Instance.ReadMemory(Address, size);
+                NativeData = Base.Push<HeroNative>(cur);
+                OriginalName = Base.ReadUni<HeroNative>(unchecked((int)Address), "HeroName");
+                current = Base.HeroToUser(NativeData);
+            }
         }
         catch
         {
@@ -179,18 +208,43 @@ public partial class HeroEditView : UserControl
 
         try
         {
-            var item = Base.HeroToNative(u);
-            item.MaxLevel = NativeData.MaxLevel;
-            item.MaxDemoLevel = NativeData.MaxDemoLevel;
-            item.R1 = NativeData.R1;
-            item.R2 = NativeData.R2;
-            if (u.HeroName != OriginalName && !string.IsNullOrEmpty(u.HeroName))
-                item.HeroName = Base.WriteUni(Address, "HeroName", u.HeroName);
+            if (Base.Instance.TargetIs64Bit)
+            {
+                var item64 = Base.HeroToNative64(u);
+                item64.MaxLevel = NativeData64.MaxLevel;
+                item64.MaxDemoLevel = NativeData64.MaxDemoLevel;
+                item64.R1 = NativeData64.R1;
+                item64.R2 = NativeData64.R2;
+                if (u.HeroName != OriginalName && !string.IsNullOrEmpty(u.HeroName) &&
+                    NativeData64.HeroName.Address >= 0x10000L && NativeData64.HeroName.MaximumLength >= 2)
+                {
+                    // 64-bit DD1 uses tbbmalloc.dll — write in-place only (never VirtualAllocEx).
+                    string fit = u.HeroName.Length + 1 <= NativeData64.HeroName.MaximumLength
+                        ? u.HeroName
+                        : u.HeroName[..(NativeData64.HeroName.MaximumLength - 1)];
+                    item64.HeroName = Base.WriteUniInPlace(NativeData64.HeroName, fit);
+                }
+                else
+                {
+                    item64.HeroName = NativeData64.HeroName;
+                }
+                Base.Instance.WriteMemory(Address, Base.Push(item64));
+            }
             else
-                item.HeroName = NativeData.HeroName;
+            {
+                var item = Base.HeroToNative(u);
+                item.MaxLevel = NativeData.MaxLevel;
+                item.MaxDemoLevel = NativeData.MaxDemoLevel;
+                item.R1 = NativeData.R1;
+                item.R2 = NativeData.R2;
+                if (u.HeroName != OriginalName && !string.IsNullOrEmpty(u.HeroName))
+                    item.HeroName = Base.WriteUni(unchecked((int)Address), "HeroName", u.HeroName);
+                else
+                    item.HeroName = NativeData.HeroName;
 
-            byte[] bytes = Base.Push(item);
-            Base.Instance.WriteMemory(Address, bytes);
+                byte[] bytes = Base.Push(item);
+                Base.Instance.WriteMemory(Address, bytes);
+            }
             StatusText.Text = "Updated!";
 
             // Reset placeholders to the new values so the form reflects what

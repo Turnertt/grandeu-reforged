@@ -38,13 +38,73 @@ internal static class ItemNames
     private const int MatchingStringValue  = 0x0C;
     private const string GenericPlaceholder = "Generic Random Item Name";
 
-    // The name the item box shows (minus the quality word). `equipment` is
-    // the UHeroEquipment object (ItemNative address − 0x38).
-    public static string DisplayName(int equipment)
+    public static string DisplayName(int equipment) => DisplayName64((uint)equipment);
+
+    public static string DisplayName64(long equipment)
     {
-        string custom = Clean(GameChain.ReadFString(equipment + OFF_USER_NAME, 8192));
+        if (!Base.Instance.TargetIs64Bit)
+        {
+            string c32 = Clean(GameChain.ReadFString(unchecked((int)equipment) + OFF_USER_NAME, 8192));
+            if (c32.Length > 0) return c32;
+            return BaseName(unchecked((int)equipment));
+        }
+        if (!GameChain.IsGamePtr64(equipment)) return "";
+        string custom = Clean(GameChain.ReadFString64(equipment + 0x168, 8192)); // UserEquipmentName
         if (custom.Length > 0) return custom;
-        return BaseName(equipment);
+        return BaseName64(equipment);
+    }
+
+    public static string BaseName64(long equipment)
+    {
+        if (!Base.Instance.TargetIs64Bit) return BaseName(unchecked((int)equipment));
+        if (!GameChain.IsGamePtr64(equipment)) return "";
+
+        string rolled = RolledBaseName64(equipment);
+        if (rolled.Length > 0) return rolled;
+
+        string arch = Clean(GameChain.ReadFString64(equipment + 0x270)); // UHeroEquipment.EquipmentName
+        if (arch.Length == 0)
+        {
+            long template = GameChain.RdPtr64(equipment + DDLayout.X64.UObjectArchetype);
+            if (GameChain.IsGamePtr64(template))
+            {
+                arch = Clean(GameChain.ReadFString64(template + 0x270));
+                if (arch.Length == 0) arch = PrettyObjectName64(template);
+            }
+        }
+        if (arch.EndsWith(" Base", System.StringComparison.Ordinal)) arch = arch[..^5].TrimEnd();
+        return arch;
+    }
+
+    private static string RolledBaseName64(long equipment)
+    {
+        try
+        {
+            var allow = GameReflection.BoolField64(equipment, "AllowNameRandomization");
+            if (allow.offset <= 0 || allow.mask == 0) return "";
+            if (((uint)GameChain.RdInt64(equipment + allow.offset) & allow.mask) == 0) return "";
+
+            byte[]? idxB = Base.Instance.TryReadMemory(equipment + 0x108, 1); // NameIndex_Base
+            if (idxB == null) return "";
+            int idx = idxB[0];
+            int off = GameReflection.FieldOffset64(equipment, "RandomBaseNames");
+            if (off <= 0) off = DDLayout.X64.EquipRandomBaseNames;
+            if (!Base.Instance.ReadTArray(equipment + off, out long data, out int num, out int max)) return "";
+            if (!GameChain.IsGamePtr64(data) || num <= 0 || num > 256 || max < num || max > 256) return "";
+            if (idx >= num) idx = 0;
+            // FEG_StatMatchingString on Win64: 3 floats (12 B) + 16-byte FString = 0x1C stride, StringValue at +0x0C
+            string s = Clean(GameChain.ReadFString64(data + idx * 0x1CL + 0x0C));
+            return s == GenericPlaceholder ? "" : s;
+        }
+        catch { return ""; }
+    }
+
+    private static string PrettyObjectName64(long obj)
+    {
+        string path = GameReflection.ObjectPath64(obj);
+        int dot = path.LastIndexOf('.');
+        string leaf = dot >= 0 ? path[(dot + 1)..] : path;
+        return leaf == "?" ? "" : leaf.Replace('_', ' ').Trim();
     }
 
     // The rolled base name ("Mail Boots"), else the archetype name with a

@@ -63,4 +63,46 @@ internal static class ItemColors
         else if (TryDefault(before, primary: true, out var entry))
             n.PrimaryColorOverride = entry;
     }
+
+    public static bool TryDefault(in ItemNative64 n, bool primary, out LinearColorNative entry)
+    {
+        entry = default;
+        try
+        {
+            var table = primary ? n.PrimaryColorSets : n.SecondaryColorSets;
+            int index = primary ? n.PrimaryColorSet : n.SecondaryColorSet;
+            if (!GameChain.IsGamePtr64(table.Address) || table.CurrentLength is <= 0 or > 256 || index >= table.CurrentLength)
+                return false;
+            byte[] b = Base.Instance.ReadMemory(table.Address + index * 16L, 16);
+            entry = new LinearColorNative
+            {
+                R = BitConverter.ToSingle(b, 0),
+                G = BitConverter.ToSingle(b, 4),
+                B = BitConverter.ToSingle(b, 8),
+                A = 1f
+            };
+            return float.IsFinite(entry.R) && float.IsFinite(entry.G) && float.IsFinite(entry.B);
+        }
+        catch { return false; }
+    }
+
+    public static LinearColor Shown(in ItemNative64 n, bool primary)
+    {
+        var over = primary ? n.PrimaryColorOverride : n.SecondaryColorOverride;
+        if (!IsSet(n.PrimaryColorOverride) && !IsSet(n.SecondaryColorOverride) && TryDefault(n, primary, out var entry))
+            return Base.LinearColorToUser(entry);
+        return Base.LinearColorToUser(over);
+    }
+
+    public static void KeepOtherDefault(ref ItemNative64 n, in ItemNative64 before, bool primaryEdited, bool secondaryEdited)
+    {
+        if (primaryEdited == secondaryEdited) return;
+        if (IsSet(before.PrimaryColorOverride) || IsSet(before.SecondaryColorOverride)) return;
+        if (primaryEdited)
+        {
+            if (TryDefault(before, primary: false, out var entry)) n.SecondaryColorOverride = entry;
+        }
+        else if (TryDefault(before, primary: true, out var entry))
+            n.PrimaryColorOverride = entry;
+    }
 }

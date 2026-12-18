@@ -5,7 +5,7 @@ namespace Modinator;
 // (Views/ItemCard) and therefore look the same.
 internal class ItemCardData
 {
-    public int Address;
+    public long Address;
     public string Name = "";
     public string BaseName = "";
     public string Description = "";
@@ -29,13 +29,31 @@ internal class ItemCardData
 
     // One live item, read the way the Forge scan reads it. Throws when the
     // address no longer holds a readable item. Worker thread only.
-    public static ItemCardData ReadLive(int address)
+    public static ItemCardData ReadLive(long address)
     {
-        var native = DupeMemory.ReadItem(address);
+        if (Base.Instance.TargetIs64Bit)
+        {
+            var native64 = Base.Push<ItemNative64>(Base.Instance.ReadMemory(address, System.Runtime.InteropServices.Marshal.SizeOf(typeof(ItemNative64))));
+            var user64 = Base.ItemToUser(native64);
+            string name64 = "";
+            try { name64 = ItemNames.DisplayName64(address - DDLayout.X64.ItemNativeOffset); } catch { }
+            if (string.IsNullOrWhiteSpace(name64)) name64 = Base.ReadItemString(address, "EquipmentName");
+            return new ItemCardData
+            {
+                Address = address,
+                Name = name64,
+                Description = ReadText(address, "Description"),
+                ForgerName = ReadText(address, "ForgerName"),
+                User = user64,
+                Icon = ItemIconSpec.FromLive64(address, native64),
+            };
+        }
+        int a32 = unchecked((int)address);
+        var native = DupeMemory.ReadItem(a32);
         var user = Base.ItemToUser(native);
         string name = "";
-        try { name = ItemNames.DisplayName(unchecked(address - 0x38)); } catch { }
-        if (string.IsNullOrWhiteSpace(name)) name = DupeMemory.ItemName(address);
+        try { name = ItemNames.DisplayName(unchecked(a32 - 0x38)); } catch { }
+        if (string.IsNullOrWhiteSpace(name)) name = DupeMemory.ItemName(a32);
         return new ItemCardData
         {
             Address = address,
@@ -43,13 +61,13 @@ internal class ItemCardData
             Description = ReadText(address, "Description"),
             ForgerName = ReadText(address, "ForgerName"),
             User = user,
-            Icon = ItemIconSpec.FromLive(address, native),
+            Icon = ItemIconSpec.FromLive(a32, native),
         };
     }
 
-    private static string ReadText(int address, string field)
+    private static string ReadText(long address, string field)
     {
-        try { return Base.ReadUni<ItemNative>(address, field) ?? ""; }
+        try { return Base.ReadItemString(address, field) ?? ""; }
         catch { return ""; }
     }
 }

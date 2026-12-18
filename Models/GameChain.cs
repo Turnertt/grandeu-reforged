@@ -1049,29 +1049,126 @@ internal static class GameChain
 
     // One staged, human-readable reason for a failed scan. `playerPawn`
     // is whatever the caller's pawn resolution returned (0 = none).
-    public static string DescribeScanFailure(int playerPawn)
+    public static string DescribeScanFailure(long playerPawn)
     {
         bool? is32 = GameIs32Bit();
         if (is32 == null)
             return "DunDefGame.exe is not running. Start Dungeon Defenders first.";
-        if (is32 == false)
-            return "This tool only works on the 32-bit version of Dungeon Defenders — " +
-                   "the running game is 64-bit. Switch to the 32-bit build and rescan.";
         if (playerPawn == 0)
             return "No character found — the game looks like it's in a menu or loading screen " +
                    "(and the game's object list didn't expose the item manager: " + GameReflection.ObjectListStatus + "). " +
                    "Go to the Tavern or a mission, then rescan. " +
                    "If that doesn't help, run CALIBRATE in Settings.";
-        // The pawn resolved but the chain off it didn't. The common causes
-        // are ordered by how often they actually bite: a transient read right
-        // after a map change, or the tool locking onto the wrong character
-        // (an online game where another player's pawn was picked — the same
-        // fault also makes Unlimited Mana stop working while Auto-Kill and
-        // Max Tower Units keep going, because those never use the character).
         return "Found your character but couldn't reach the item manager from it. " +
                "If you're in an online game, this tool only works reliably in solo/local play — " +
                "try a solo game. Otherwise rescan in a few seconds (common right after a map change), " +
                "or run CALIBRATE in Settings. Settings → Diagnostics → COPY REPORT shows exactly " +
                "which link is broken.";
+    }
+
+    // ── Unified 64-bit / 32-bit chain helpers ────────────────────────
+
+    public static bool IsGamePtr64(long p) => Base.Instance.IsHeapPtr(p);
+
+    public static long RdPtr64(long addr) => IsGamePtr64(addr) ? Base.Instance.ReadPtr(addr) : 0;
+
+    public static int RdInt64(long addr) => IsGamePtr64(addr) ? Base.Instance.ReadI32(addr) : 0;
+
+    public static string ReadFString64(long addr, int maxChars = 256)
+    {
+        if (!Base.Instance.TargetIs64Bit) return ReadFString(unchecked((int)addr), maxChars);
+        if (!Base.Instance.ReadTArray(addr, out long ptr, out int count, out _)) return "";
+        if (!IsGamePtr64(ptr) || count < 2 || count > maxChars) return "";
+        byte[]? b = Base.Instance.TryReadMemory(ptr, (count - 1) * 2);
+        return b == null ? "" : System.Text.Encoding.Unicode.GetString(b).TrimEnd('\0');
+    }
+
+    public static List<long> ReadPtrArray64(long tarrayAddr, int stride = 0)
+    {
+        var result = new List<long>();
+        if (!Base.Instance.TargetIs64Bit)
+        {
+            var l32 = ReadPtrArray(unchecked((int)tarrayAddr), stride == 0 ? 4 : stride);
+            foreach (int v in l32) result.Add((uint)v);
+            return result;
+        }
+        if (!IsGamePtr64(tarrayAddr)) return result;
+        if (!Base.Instance.ReadTArray(tarrayAddr, out long dataPtr, out int count, out int max)) return result;
+        if (!IsGamePtr64(dataPtr) || count <= 0 || count > 20000 || max < count) return result;
+
+        int elemStride = stride > 0 ? stride : 8;
+        byte[]? buf = Base.Instance.TryReadMemory(dataPtr, count * elemStride);
+        if (buf == null) return result;
+        for (int i = 0; i < count; i++)
+        {
+            long p = System.BitConverter.ToInt64(buf, i * elemStride);
+            if (IsGamePtr64(p)) result.Add(p);
+        }
+        return result;
+    }
+
+    public static long ResolveHeroManagerByObjectList64()
+    {
+        if (!Base.Instance.TargetIs64Bit) return (uint)ResolveHeroManagerByObjectList();
+        return GameReflection.FindLiveHeroManager64();
+    }
+
+    public static long ResolveHeroManager64(long playerPawn)
+    {
+        if (!Base.Instance.TargetIs64Bit) return (uint)ResolveHeroManager(unchecked((int)playerPawn));
+        long byObj = GameReflection.FindLiveHeroManager64();
+        if (IsGamePtr64(byObj)) return byObj;
+        if (!IsGamePtr64(playerPawn)) return 0;
+        var lay = DDLayout.X64;
+        long ctl = RdPtr64(playerPawn + lay.PawnController);
+        long lp  = RdPtr64(ctl + lay.PlayerControllerPlayer);
+        long vp  = RdPtr64(lp + lay.LocalPlayerViewportClient);
+        if (!IsGamePtr64(vp)) return 0;
+        int hmOff = GameReflection.FieldOffset64(vp, "TheHeroManager");
+        if (hmOff <= 0) hmOff = lay.ViewportHeroManager;
+        return RdPtr64(vp + hmOff);
+    }
+
+    public static List<long> ReadItemBox64(long heroMgr)
+    {
+        var items = new List<long>();
+        if (!Base.Instance.TargetIs64Bit)
+        {
+            foreach (int a in ReadItemBox(unchecked((int)heroMgr))) items.Add((uint)a + DDLayout.X86.ItemNativeOffset);
+            return items;
+        }
+        if (!IsGamePtr64(heroMgr)) return items;
+        int boxOff = GameReflection.FieldOffset64(heroMgr, "ItemBoxEquipments");
+        if (boxOff <= 0) boxOff = DDLayout.X64.HeroMgrItemBoxEquipments;
+        int nativeOff = DDLayout.X64.ItemNativeOffset; // 0x58
+        foreach (long obj in ReadPtrArray64(heroMgr + boxOff))
+            items.Add(obj + nativeOff);
+        return items;
+    }
+
+    public static List<long> ReadLocalHeroes64(long heroMgr) => ReadHeroArray64(heroMgr, active: false);
+    public static List<long> ReadActiveHeroes64(long heroMgr) => ReadHeroArray64(heroMgr, active: true);
+
+    private static List<long> ReadHeroArray64(long heroMgr, bool active)
+    {
+        if (!Base.Instance.TargetIs64Bit)
+        {
+            var res = new List<long>();
+            foreach (int h in (active ? ReadActiveHeroes(unchecked((int)heroMgr)) : ReadLocalHeroes(unchecked((int)heroMgr))))
+                res.Add((uint)h);
+            return res;
+        }
+        if (!IsGamePtr64(heroMgr)) return new List<long>();
+        string field = active ? "ActiveHeroes" : "LocalLoadedHeroes";
+        int off = GameReflection.FieldOffset64(heroMgr, field);
+        if (off <= 0) off = active ? DDLayout.X64.HeroMgrActiveHeroes : DDLayout.X64.HeroMgrLocalLoadedHeroes;
+        // LocalLoadedHeroes is TArray<FLocalHero> (stride 16 on 64-bit vs stride 8 on 32-bit);
+        // ActiveHeroes is TArray<UDunDefHero*> (stride 8 on 64-bit vs stride 4 on 32-bit).
+        var raw = ReadPtrArray64(heroMgr + off, stride: active ? 8 : 16);
+        var seen = new HashSet<long>();
+        var deduped = new List<long>(raw.Count);
+        foreach (long h in raw)
+            if (seen.Add(h)) deduped.Add(h);
+        return deduped;
     }
 }

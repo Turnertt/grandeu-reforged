@@ -30,10 +30,11 @@ public sealed class Prefs
     // file — Base.BeginSession moves the previous one to modinator_log.prev.txt.
     public bool ErrorLogEnabled { get; set; } = true;
 
-    // The DunDefGame.exe build (PE stamp + date) seen on the last attach, so
-    // the log can say "same build as last time" / "NEW GAME BUILD". Read from
-    // the exe file, never game memory. Bookkeeping only — nothing keys off it.
+    // The DunDefGame.exe build (PE stamp + date) seen on the last attach, tracked
+    // separately for 32-bit and 64-bit so switching between them doesn't falsely
+    // report "NEW GAME BUILD". Read from the exe file, never game memory.
     public string? LastGameBuild { get; set; }
+    public string? LastGameBuild64 { get; set; }
 
     // Interactive walkthroughs: auto-start the first time the user opens a tab.
     // CompletedTours holds the tour IDs already finished or dismissed.

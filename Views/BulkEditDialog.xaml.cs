@@ -13,14 +13,17 @@ namespace Modinator.Views;
 
 public partial class BulkEditDialog : Window
 {
-    private readonly List<int> _addresses;
+    private readonly List<long> _addresses;
     // Identity of each address AS OF THE FORGE SCAN the user selected from.
     // REQUIRED, and an address missing from it is treated as stale: the
     // selection survives a Forge rescan while the cache is rebuilt, so an
     // item sold between selecting and applying simply has no entry here —
     // which is precisely the case that must be refused, not waved through.
-    private readonly IReadOnlyDictionary<int, ItemIdentity> _identities;
-    private readonly int _structSize = Marshal.SizeOf(typeof(ItemNative));
+    private readonly IReadOnlyDictionary<long, ItemIdentity> _identities;
+    private readonly bool _is64 = Base.Instance.TargetIs64Bit;
+    private readonly int _structSize = Base.Instance.TargetIs64Bit
+        ? Marshal.SizeOf(typeof(ItemNative64))
+        : Marshal.SizeOf(typeof(ItemNative));
 
     // Items skipped because a different item (or reused memory) is at the
     // cached address now. Reported separately from failures.
@@ -57,8 +60,8 @@ public partial class BulkEditDialog : Window
 
     // internal: ItemIdentity is assembly-internal (same as the other Models
     // types the views take).
-    internal BulkEditDialog(List<int> addresses, string typeLabel,
-                            IReadOnlyDictionary<int, ItemIdentity> identities)
+    internal BulkEditDialog(List<long> addresses, string typeLabel,
+                            IReadOnlyDictionary<long, ItemIdentity> identities)
     {
         InitializeComponent();
         // Item Search scans on the UI thread, so the layout check may not
@@ -98,7 +101,10 @@ public partial class BulkEditDialog : Window
 
     // Does the address still hold the item the Forge scan cached there?
     // No recorded identity => STALE (see _identities).
-    private bool StillSameItem(int address, in ItemNative live)
+    private bool StillSameItem(long address, in ItemNative live)
+        => _identities.TryGetValue(address, out var id) && id.Matches(live);
+
+    private bool StillSameItem64(long address, in ItemNative64 live)
         => _identities.TryGetValue(address, out var id) && id.Matches(live);
 
     private bool LoadBaseline()
@@ -108,56 +114,95 @@ public partial class BulkEditDialog : Window
         // the first usable address rather than insisting on _addresses[0] —
         // otherwise one stale item at the head of a 50-item selection would
         // refuse to open the dialog at all.
-        ItemNative? found = null;
-        int address = 0;
-        foreach (int candidate in _addresses)
+        long address = 0;
+        LinearColor shown1, shown2;
+        if (_is64)
         {
-            try
+            ItemNative64? found64 = null;
+            foreach (long candidate in _addresses)
             {
-                byte[] raw = Base.Instance.ReadMemory(candidate, _structSize);
-                if (raw == null || raw.Length < _structSize) continue;
-                var native = Base.Push<ItemNative>(raw);
-                if (!StillSameItem(candidate, native)) continue;
-                found = native;
-                address = candidate;
-                break;
+                try
+                {
+                    byte[] raw = Base.Instance.ReadMemory(candidate, _structSize);
+                    if (raw == null || raw.Length < _structSize) continue;
+                    var native = Base.Push<ItemNative64>(raw);
+                    if (!StillSameItem64(candidate, native)) continue;
+                    found64 = native;
+                    address = candidate;
+                    break;
+                }
+                catch { }
             }
-            catch { }
+            if (found64 is not ItemNative64 b64) return false;
+            _baseHeroStats = b64.StatModifiers[0];
+            _baseTowerStats = b64.StatModifiers[6];
+            _baseResistances = b64.DamageReductions[0].Value;
+            _baseDamage = b64.WeaponDamageBonus;
+            _baseRangedDamage = b64.WeaponAltDamageBonus;
+            _baseElementalDamage = b64.WeaponAdditionalDamage.Value;
+            _baseBlocking = b64.WeaponBlockingBonus;
+            _baseKnockback = b64.WeaponKnockbackBonus;
+            _baseChargeSpeed = b64.WeaponChargeSpeedBonus;
+            _baseShotsPerSecond = b64.WeaponShotsPerSecondBonus;
+            _baseProjectiles = b64.WeaponNumberOfProjectilesBonus;
+            _baseProjectileSpeed = b64.WeaponSpeedOfProjectilesBonus;
+            _baseClipAmmo = b64.WeaponClipAmmoBonus;
+            _baseReloadSpeed = b64.WeaponReloadSpeedBonus;
+            _baseDrawScale = b64.WeaponDrawScaleMultiplier;
+            _baseSwingSpeed = b64.WeaponSwingSpeedMultiplier;
+            _baseLevel = b64.Level;
+            _baseMaxLevel = b64.MaxEquipmentLevel;
+            _baseStoredMana = b64.StoredMana;
+            _baseLevelRequirement = b64.ManualLR;
+            shown1 = ItemColors.Shown(b64, primary: true);
+            shown2 = ItemColors.Shown(b64, primary: false);
         }
-        if (found is not ItemNative baseline) return false;
+        else
+        {
+            ItemNative? found = null;
+            foreach (long candidate in _addresses)
+            {
+                try
+                {
+                    byte[] raw = Base.Instance.ReadMemory(candidate, _structSize);
+                    if (raw == null || raw.Length < _structSize) continue;
+                    var native = Base.Push<ItemNative>(raw);
+                    if (!StillSameItem(candidate, native)) continue;
+                    found = native;
+                    address = candidate;
+                    break;
+                }
+                catch { }
+            }
+            if (found is not ItemNative baseline) return false;
 
-        // Hero stats: use first hero stat as the uniform value.
-        _baseHeroStats = baseline.StatModifiers[0];
-        _baseTowerStats = baseline.StatModifiers[6];
-        _baseResistances = baseline.DamageReductions[0].Value;
-        _baseDamage = baseline.WeaponDamageBonus;
-        _baseRangedDamage = baseline.WeaponAltDamageBonus;
-        _baseElementalDamage = baseline.WeaponAdditionalDamage.Value;
-        _baseBlocking = baseline.WeaponBlockingBonus;
-        _baseKnockback = baseline.WeaponKnockbackBonus;
-        _baseChargeSpeed = baseline.WeaponChargeSpeedBonus;
-        _baseShotsPerSecond = baseline.WeaponShotsPerSecondBonus;
-        _baseProjectiles = baseline.WeaponNumberOfProjectilesBonus;
-        _baseProjectileSpeed = baseline.WeaponSpeedOfProjectilesBonus;
-        _baseClipAmmo = baseline.WeaponClipAmmoBonus;
-        _baseReloadSpeed = baseline.WeaponReloadSpeedBonus;
-        _baseDrawScale = baseline.WeaponDrawScaleMultiplier;
-        _baseSwingSpeed = baseline.WeaponSwingSpeedMultiplier;
-        _baseLevel = baseline.Level;
-        _baseMaxLevel = baseline.MaxEquipmentLevel;
-        _baseStoredMana = baseline.StoredMana;
-        _baseLevelRequirement = baseline.ManualLR;
+            _baseHeroStats = baseline.StatModifiers[0];
+            _baseTowerStats = baseline.StatModifiers[6];
+            _baseResistances = baseline.DamageReductions[0].Value;
+            _baseDamage = baseline.WeaponDamageBonus;
+            _baseRangedDamage = baseline.WeaponAltDamageBonus;
+            _baseElementalDamage = baseline.WeaponAdditionalDamage.Value;
+            _baseBlocking = baseline.WeaponBlockingBonus;
+            _baseKnockback = baseline.WeaponKnockbackBonus;
+            _baseChargeSpeed = baseline.WeaponChargeSpeedBonus;
+            _baseShotsPerSecond = baseline.WeaponShotsPerSecondBonus;
+            _baseProjectiles = baseline.WeaponNumberOfProjectilesBonus;
+            _baseProjectileSpeed = baseline.WeaponSpeedOfProjectilesBonus;
+            _baseClipAmmo = baseline.WeaponClipAmmoBonus;
+            _baseReloadSpeed = baseline.WeaponReloadSpeedBonus;
+            _baseDrawScale = baseline.WeaponDrawScaleMultiplier;
+            _baseSwingSpeed = baseline.WeaponSwingSpeedMultiplier;
+            _baseLevel = baseline.Level;
+            _baseMaxLevel = baseline.MaxEquipmentLevel;
+            _baseStoredMana = baseline.StoredMana;
+            _baseLevelRequirement = baseline.ManualLR;
+            shown1 = ItemColors.Shown(baseline, primary: true);
+            shown2 = ItemColors.Shown(baseline, primary: false);
+        }
 
-        _baseDescription = Base.ReadUni<ItemNative>(address, "Description") ?? "";
-        _baseForgerName = Base.ReadUni<ItemNative>(address, "ForgerName") ?? "";
+        _baseDescription = Base.ReadItemString(address, "Description") ?? "";
+        _baseForgerName = Base.ReadItemString(address, "ForgerName") ?? "";
 
-        // Color overrides — round-trip through LinearColor so we get ints that
-        // round-trip cleanly on compare. HDR values (|value| > 255) survive on
-        // the game side because we keep the float LinearColor for writes.
-        // An item with no override shows its default color (the selected
-        // color set entry) instead of black; see ItemColors.Shown.
-        var shown1 = ItemColors.Shown(baseline, primary: true);
-        var shown2 = ItemColors.Shown(baseline, primary: false);
         _baseColor1R = shown1.R;
         _baseColor1G = shown1.G;
         _baseColor1B = shown1.B;
@@ -398,7 +443,7 @@ public partial class BulkEditDialog : Window
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            foreach (int address in _addresses)
+            foreach (long address in _addresses)
             {
                 // Identity gate first: a stale address is skipped outright —
                 // no write, no retry (retrying can't make it the right item).
@@ -440,20 +485,23 @@ public partial class BulkEditDialog : Window
     // blip is what ApplyToItem's retry exists for, and ApplyToItem re-reads
     // and fails closed if the address really is dead — whereas Stale means
     // the memory is now something else and no retry can make it right.
-    private AddrCheck CheckAddress(int address)
+    private AddrCheck CheckAddress(long address)
     {
         try
         {
             byte[] raw = Base.Instance.ReadMemory(address, _structSize);
             if (raw == null || raw.Length < _structSize) return AddrCheck.Unreadable;
+            if (_is64)
+                return StillSameItem64(address, Base.Push<ItemNative64>(raw)) ? AddrCheck.Ok : AddrCheck.Stale;
             return StillSameItem(address, Base.Push<ItemNative>(raw))
                 ? AddrCheck.Ok : AddrCheck.Stale;
         }
         catch { return AddrCheck.Unreadable; }
     }
 
-    private bool ApplyToItem(int address, BulkPlan p)
+    private bool ApplyToItem(long address, BulkPlan p)
     {
+        if (_is64) return ApplyToItem64(address, p);
         try
         {
             // Read current item from memory.
@@ -497,13 +545,6 @@ public partial class BulkEditDialog : Window
             if (p.ChStoredMana) item.StoredMana = p.StoredMana;
             if (p.ChLevelReq) item.ManualLR = p.LevelReq;
 
-            // Color overrides — build a LinearColor (float-backed) from the
-            // ints and convert to native. Negative values pass straight through
-            // because LinearColor.R setter is value/255f (not clamped).
-            // A = 255 (1.0f): full alpha. An override written with A = 0
-            // rendered BLACK in game. 255 is the "override active" value the
-            // original tool always wrote — and since the 2026-09-27 ItemNative
-            // realignment it actually lands in the FLinearColor alpha.
             var beforeColors = item;
             if (p.ChColor1)
             {
@@ -515,20 +556,15 @@ public partial class BulkEditDialog : Window
                 var c = new LinearColor { R = p.C2R, G = p.C2G, B = p.C2B, A = 255 };
                 item.SecondaryColorOverride = Base.LinearColorToNative(c);
             }
-            // One color set on an item with no overrides: the other keeps
-            // its own default (per item) instead of turning black in game.
             ItemColors.KeepOtherDefault(ref item, beforeColors, p.ChColor1, p.ChColor2);
 
-            // Strings: in-place first, fresh allocation as fallback, and a
-            // failed allocation keeps the existing buffer (same best-effort
-            // contract as the MAX path) — the numeric writes below still
-            // land instead of the whole item counting as failed.
+            int addr32 = unchecked((int)address);
             if (p.ChDescription)
-                item.Description = WriteStringBestEffort(item.Description, Watermark.Apply(ColorMarkup.NormalizeNewlines(p.Description)), address, "Description");
+                item.Description = WriteStringBestEffort(item.Description, Watermark.Apply(ColorMarkup.NormalizeNewlines(p.Description)), addr32, "Description");
             else
-                item.Description = ApplyWatermarkOnly(item.Description, address);
+                item.Description = ApplyWatermarkOnly(item.Description, addr32);
             if (p.ChForgerName)
-                item.ForgerName = WriteStringBestEffort(item.ForgerName, p.ForgerName, address, "ForgerName");
+                item.ForgerName = WriteStringBestEffort(item.ForgerName, p.ForgerName, addr32, "ForgerName");
 
             // Write back to memory.
             byte[] data = Base.Push(item);
@@ -548,6 +584,64 @@ public partial class BulkEditDialog : Window
         {
             return false;
         }
+    }
+
+    private bool ApplyToItem64(long address, BulkPlan p)
+    {
+        try
+        {
+            byte[] raw = Base.Instance.ReadMemory(address, _structSize);
+            ItemNative64 item = Base.Push<ItemNative64>(raw);
+
+            if (p.ChHeroStats)
+                for (int i = 0; i <= 5; i++) item.StatModifiers[i] = p.HeroStats;
+            if (p.ChTowerStats)
+                for (int i = 6; i <= 9; i++) item.StatModifiers[i] = p.TowerStats;
+            if (p.ChResistances)
+                for (int i = 0; i <= 3; i++) item.DamageReductions[i].Value = p.Resistances;
+
+            if (p.ChDamage) item.WeaponDamageBonus = p.Damage;
+            if (p.ChRangedDamage) item.WeaponAltDamageBonus = p.RangedDamage;
+            if (p.ChElementalDamage) item.WeaponAdditionalDamage.Value = p.ElementalDamage;
+            if (p.ChBlocking) item.WeaponBlockingBonus = p.Blocking;
+            if (p.ChKnockback) item.WeaponKnockbackBonus = p.Knockback;
+            if (p.ChChargeSpeed) item.WeaponChargeSpeedBonus = p.ChargeSpeed;
+            if (p.ChShotsPerSecond) item.WeaponShotsPerSecondBonus = p.ShotsPerSecond;
+            if (p.ChProjectiles) item.WeaponNumberOfProjectilesBonus = p.Projectiles;
+            if (p.ChProjectileSpeed) item.WeaponSpeedOfProjectilesBonus = p.ProjectileSpeed;
+            if (p.ChClipAmmo) item.WeaponClipAmmoBonus = p.ClipAmmo;
+            if (p.ChReloadSpeed) item.WeaponReloadSpeedBonus = p.ReloadSpeed;
+            if (p.ChDrawScale) item.WeaponDrawScaleMultiplier = p.DrawScale;
+            if (p.ChSwingSpeed) item.WeaponSwingSpeedMultiplier = p.SwingSpeed;
+            if (p.ChLevel) item.Level = p.Level;
+            if (p.ChMaxLevel) item.MaxEquipmentLevel = p.MaxLevel;
+            if (p.ChStoredMana) item.StoredMana = p.StoredMana;
+            if (p.ChLevelReq) item.ManualLR = p.LevelReq;
+
+            var beforeColors = item;
+            if (p.ChColor1)
+                item.PrimaryColorOverride = Base.LinearColorToNative(new LinearColor { R = p.C1R, G = p.C1G, B = p.C1B, A = 255 });
+            if (p.ChColor2)
+                item.SecondaryColorOverride = Base.LinearColorToNative(new LinearColor { R = p.C2R, G = p.C2G, B = p.C2B, A = 255 });
+            ItemColors.KeepOtherDefault(ref item, beforeColors, p.ChColor1, p.ChColor2);
+
+            if (p.ChDescription)
+                item.Description = WriteStringBestEffort64(item.Description, Watermark.Apply(ColorMarkup.NormalizeNewlines(p.Description)));
+            else
+                item.Description = ApplyWatermarkOnly64(item.Description, address);
+            if (p.ChForgerName)
+                item.ForgerName = WriteStringBestEffort64(item.ForgerName, p.ForgerName);
+
+            Base.Instance.WriteMemory(address, Base.Push(item));
+
+            ItemNative64 verifyItem = Base.Push<ItemNative64>(Base.Instance.ReadMemory(address, _structSize));
+            if (p.ChLevel && verifyItem.Level != p.Level) return false;
+            if (p.ChDamage && verifyItem.WeaponDamageBonus != p.Damage) return false;
+            if (p.ChHeroStats && verifyItem.StatModifiers[0] != p.HeroStats) return false;
+
+            return true;
+        }
+        catch { return false; }
     }
 
     // ── MAX bulk ────────────────────────────────────────────────────
@@ -585,22 +679,36 @@ public partial class BulkEditDialog : Window
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            foreach (int address in _addresses)
+            foreach (long address in _addresses)
             {
                 if (CheckAddress(address) == AddrCheck.Stale) { StaleCount++; continue; }
                 try
                 {
-                    string current = Base.ReadUni<ItemNative>(address, "Description") ?? "";
+                    string current = Base.ReadItemString(address, "Description") ?? "";
                     if (!Watermark.IsMarked(current)) { unmarked++; continue; }
                     string cleaned = Watermark.Remove(current);
-                    ItemNative item = Base.Push<ItemNative>(Base.Instance.ReadMemory(address, _structSize));
-                    if (!GameChain.IsGamePtr(item.Description.Address) || item.Description.MaximumLength < cleaned.Length + 1)
+                    if (_is64)
                     {
-                        FailedCount++;
-                        continue;
+                        ItemNative64 item = Base.Push<ItemNative64>(Base.Instance.ReadMemory(address, _structSize));
+                        if (!GameChain.IsGamePtr64(item.Description.Address) || item.Description.MaximumLength < cleaned.Length + 1)
+                        {
+                            FailedCount++;
+                            continue;
+                        }
+                        item.Description = Base.WriteUniInPlace(item.Description, cleaned);
+                        Base.Instance.WriteMemory(address, Base.Push(item));
                     }
-                    item.Description = Base.WriteUniInPlace(item.Description, cleaned);
-                    Base.Instance.WriteMemory(address, Base.Push(item));
+                    else
+                    {
+                        ItemNative item = Base.Push<ItemNative>(Base.Instance.ReadMemory(address, _structSize));
+                        if (!GameChain.IsGamePtr(item.Description.Address) || item.Description.MaximumLength < cleaned.Length + 1)
+                        {
+                            FailedCount++;
+                            continue;
+                        }
+                        item.Description = Base.WriteUniInPlace(item.Description, cleaned);
+                        Base.Instance.WriteMemory(address, Base.Push(item));
+                    }
                     AppliedCount++;
                 }
                 catch { FailedCount++; }
@@ -629,12 +737,12 @@ public partial class BulkEditDialog : Window
         FailedCount = 0;
         StaleCount = 0;
         _stringWriteFailures = 0;
-        var failures = new List<(int addr, string step, string err)>();
+        var failures = new List<(long addr, string step, string err)>();
 
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            foreach (int address in _addresses)
+            foreach (long address in _addresses)
             {
                 if (CheckAddress(address) == AddrCheck.Stale) { StaleCount++; continue; }
                 var (ok, step, err) = ApplyMaxToAddress(address, cfg);
@@ -672,7 +780,7 @@ public partial class BulkEditDialog : Window
     }
 
     // Returns (success, step-that-failed, error-message). On success step/err are empty.
-    private (bool ok, string step, string? err) ApplyMaxToAddress(int address, MaxItemConfig cfg)
+    private (bool ok, string step, string? err) ApplyMaxToAddress(long address, MaxItemConfig cfg)
     {
         byte[] raw;
         try
@@ -683,17 +791,54 @@ public partial class BulkEditDialog : Window
         }
         catch (Exception ex) { return (false, "ReadMemory", ex.GetType().Name + ": " + ex.Message); }
 
+        if (_is64)
+        {
+            ItemNative64 item64;
+            try { item64 = Base.Push<ItemNative64>(raw); }
+            catch (Exception ex) { return (false, "Push<ItemNative64>", ex.GetType().Name + ": " + ex.Message); }
+
+            byte wt64 = 0;
+            try
+            {
+                int wtOff = DDLayout.X64.EquipWeaponType - DDLayout.X64.ItemNativeOffset;
+                byte[]? wb = Base.Instance.ReadMemory(address + wtOff, 1);
+                if (wb != null && wb.Length > 0) wt64 = wb[0];
+            }
+            catch { }
+
+            try { item64 = cfg.ApplyTo(item64, wt64); }
+            catch (Exception ex) { return (false, "ApplyTo", ex.GetType().Name + ": " + ex.Message); }
+
+            try
+            {
+                if (!string.IsNullOrEmpty(cfg.Description))
+                    item64.Description = WriteStringBestEffort64(item64.Description, Watermark.Apply(ColorMarkup.NormalizeNewlines(cfg.Description)));
+                else
+                    item64.Description = ApplyWatermarkOnly64(item64.Description, address);
+                if (!string.IsNullOrEmpty(cfg.ForgerName))
+                    item64.ForgerName = WriteStringBestEffort64(item64.ForgerName, cfg.ForgerName);
+            }
+            catch (Exception ex) { return (false, "Strings", ex.GetType().Name + ": " + ex.Message); }
+
+            byte[] data64;
+            try { data64 = Base.Push(item64); }
+            catch (Exception ex) { return (false, "Push(item64)", ex.GetType().Name + ": " + ex.Message); }
+
+            try { Base.Instance.WriteMemory(address, data64); }
+            catch (Exception ex) { return (false, "WriteMemory", ex.GetType().Name + ": " + ex.Message); }
+
+            return (true, "", null);
+        }
+
         ItemNative item;
         try { item = Base.Push<ItemNative>(raw); }
         catch (Exception ex) { return (false, "Push<ItemNative>", ex.GetType().Name + ": " + ex.Message); }
 
-        // weaponType (EWeaponType) lives outside the marshaled ItemNative
-        // (object+0x824, by name via DupeMemory.WeaponTypeItemOffset). Read the
-        // byte so ApplyTo can be class-aware; harmless/ignored for non-weapons.
+        int addr32 = unchecked((int)address);
         byte weaponType = 0;
         try
         {
-            byte[]? wb = Base.Instance.ReadMemory(address + DupeMemory.WeaponTypeItemOffset(address), 1);
+            byte[]? wb = Base.Instance.ReadMemory(addr32 + DupeMemory.WeaponTypeItemOffset(addr32), 1);
             if (wb != null && wb.Length > 0) weaponType = wb[0];
         }
         catch { }
@@ -701,19 +846,14 @@ public partial class BulkEditDialog : Window
         try { item = cfg.ApplyTo(item, weaponType); }
         catch (Exception ex) { return (false, "ApplyTo", ex.GetType().Name + ": " + ex.Message); }
 
-        // Strings: prefer in-place write (safest); fall back to fresh alloc
-        // when the existing buffer is too small (common for ForgerName since
-        // unforged items have a zero-length buffer). A fallback failure is
-        // non-fatal — the numeric maxes still get written so the item isn't
-        // a total loss. The outer try still catches unexpected exceptions.
         try
         {
             if (!string.IsNullOrEmpty(cfg.Description))
-                item.Description = WriteStringBestEffort(item.Description, Watermark.Apply(ColorMarkup.NormalizeNewlines(cfg.Description)), address, "Description");
+                item.Description = WriteStringBestEffort(item.Description, Watermark.Apply(ColorMarkup.NormalizeNewlines(cfg.Description)), addr32, "Description");
             else
-                item.Description = ApplyWatermarkOnly(item.Description, address);
+                item.Description = ApplyWatermarkOnly(item.Description, addr32);
             if (!string.IsNullOrEmpty(cfg.ForgerName))
-                item.ForgerName = WriteStringBestEffort(item.ForgerName, cfg.ForgerName, address, "ForgerName");
+                item.ForgerName = WriteStringBestEffort(item.ForgerName, cfg.ForgerName, addr32, "ForgerName");
         }
         catch (Exception ex) { return (false, "Strings", ex.GetType().Name + ": " + ex.Message); }
 
@@ -767,7 +907,39 @@ public partial class BulkEditDialog : Window
         }
     }
 
-    private static string WriteFailureLog(MaxItemConfig cfg, List<(int addr, string step, string err)> failures)
+    private NativeArray64 ApplyWatermarkOnly64(NativeArray64 existing, long address)
+    {
+        if (!Watermark.Enabled) return existing;
+        try
+        {
+            if (existing.Address < 0x10000L || existing.MaximumLength < 2) return existing;
+            string cur = Base.ReadItemString(address, "Description") ?? "";
+            string marked = Watermark.Apply(cur);
+            if (marked == cur) return existing;
+            if (marked.Length + 1 <= existing.MaximumLength)
+                return Base.WriteUniInPlace(existing, marked);
+            string compact = Watermark.ApplyCompact(cur);
+            if (compact != cur && compact.Length + 1 <= existing.MaximumLength)
+                return Base.WriteUniInPlace(existing, compact);
+            return existing;
+        }
+        catch { return existing; }
+    }
+
+    // 64-bit DD1 uses tbbmalloc.dll: never replace an FString buffer with VirtualAllocEx.
+    private NativeArray64 WriteStringBestEffort64(NativeArray64 existing, string data)
+    {
+        if (existing.Address < 0x10000L || existing.MaximumLength < 2)
+        {
+            if (!string.IsNullOrEmpty(data)) _stringWriteFailures++;
+            return existing;
+        }
+        if (data.Length + 1 <= existing.MaximumLength)
+            return Base.WriteUniInPlace(existing, data);
+        return Base.WriteUniInPlace(existing, data[..(existing.MaximumLength - 1)]);
+    }
+
+    private static string WriteFailureLog(MaxItemConfig cfg, List<(long addr, string step, string err)> failures)
     {
         string dir = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

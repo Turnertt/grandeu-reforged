@@ -18,7 +18,7 @@ public partial class ForgeViewerView : UserControl
     // What the card draws (ItemCardData) plus what only the Forge list needs.
     private class CachedItem : ItemCardData
     {
-        public int EquipmentTemplate;
+        public long EquipmentTemplate;
         public int FolderID;
         public int EquipmentID1;
         public int EquipmentID2;
@@ -48,7 +48,7 @@ public partial class ForgeViewerView : UserControl
 
     private const int PageSize = 30;
 
-    private List<int> forgeResults = new();
+    private List<long> forgeResults = new();
     private List<CachedItem> cachedItems = new();
 
     // Attach the last committed scan was read under. A card's "Add to
@@ -56,7 +56,7 @@ public partial class ForgeViewerView : UserControl
     private DupeSession _scanSession;
     private bool _templateCapture;
     private int currentPage;
-    private HashSet<int> selectedAddresses = new();
+    private HashSet<long> selectedAddresses = new();
     private bool _suppressFilterEvent;
     private Dictionary<int, string> _folderNames = new();
     // The filtered+sorted list PopulateCards last rendered from — reused by
@@ -264,9 +264,9 @@ public partial class ForgeViewerView : UserControl
     // names without walking the pawn chain a second time.
     private sealed class Enumeration
     {
-        public int HeroMgr;
-        public List<int> Addresses = new();
-        public HashSet<int> HeroAddrs = new();
+        public long HeroMgr;
+        public List<long> Addresses = new();
+        public HashSet<long> HeroAddrs = new();
     }
 
     // Worker-thread body: resolve the chain and enumerate. Touches no UI
@@ -274,32 +274,40 @@ public partial class ForgeViewerView : UserControl
     private Enumeration? TryEnumerate(Modinator.MainWindow mw, SourceMode mode)
         => Enumerate(mw, mode, out _lastResolvedPawn);
 
-    private static Enumeration? Enumerate(Modinator.MainWindow mw, SourceMode mode, out int resolvedPawn)
+    private static Enumeration? Enumerate(Modinator.MainWindow mw, SourceMode mode, out long resolvedPawn)
     {
-        // Object-list route first (no character needed, ~0.3 s once per
-        // attach). Only if the game's object table is unavailable do we pay
-        // for the pawn resolve — which can be a multi-second WorldInfo sweep
-        // and needs the player in a level.
         resolvedPawn = 0;
-        int heroMgr = GameChain.ResolveHeroManagerByObjectList();
+        long heroMgr = GameChain.ResolveHeroManagerByObjectList64();
         if (!IsGamePtr(heroMgr))
         {
-            resolvedPawn = mw.ResolvePlayerPawnAddress();
-            heroMgr = GameChain.ResolveHeroManager(resolvedPawn);
+            resolvedPawn = (uint)mw.ResolvePlayerPawnAddress();
+            heroMgr = GameChain.ResolveHeroManager64(resolvedPawn);
         }
         if (!IsGamePtr(heroMgr)) return null;
 
         var en = new Enumeration { HeroMgr = heroMgr };
+        int itemOff = DDLayout.Current.ItemNativeOffset;
 
         if (mode == SourceMode.Forge || mode == SourceMode.All)
-            foreach (int he in GameChain.ReadItemBox(heroMgr))     // ItemBoxEquipments (self-healing offset)
-                en.Addresses.Add(he + 0x38);
+        {
+            if (Base.Instance.TargetIs64Bit)
+            {
+                // ReadItemBox64 already adds ItemNativeOffset (+0x58)
+                foreach (long addr in GameChain.ReadItemBox64(heroMgr))
+                    en.Addresses.Add(addr);
+            }
+            else
+            {
+                foreach (int he in GameChain.ReadItemBox(unchecked((int)heroMgr)))
+                    en.Addresses.Add((uint)he + 0x38);
+            }
+        }
 
         if (mode == SourceMode.Hero || mode == SourceMode.All)
-            foreach (int hero in GameChain.ReadActiveHeroes(heroMgr)) // ActiveHeroes (self-healing offset)
-                foreach (int he in ReadPtrArray(hero + HeroFields.Of(hero).Equipments))
+            foreach (long hero in GameChain.ReadActiveHeroes64(heroMgr))
+                foreach (long he in ReadPtrArray(hero + HeroFields.Of64(hero).Equipments))
                 {
-                    int addr = he + 0x38;
+                    long addr = he + itemOff;
                     en.Addresses.Add(addr);
                     en.HeroAddrs.Add(addr);
                 }
@@ -307,13 +315,9 @@ public partial class ForgeViewerView : UserControl
         return en;
     }
 
-    // The Item Dupe pickers' own read of the item box + hero gear: the same
-    // enumeration and per-item read as SCAN ALL, without touching this
-    // view's state, so picking never depends on a Forge scan having run.
-    // Worker thread only. Throws with the staged reason when unreachable.
     internal static (List<ItemCardData> items, int failed) ScanForPicker(Modinator.MainWindow mw, IProgress<int>? progress)
     {
-        var en = Enumerate(mw, SourceMode.All, out int pawn);
+        var en = Enumerate(mw, SourceMode.All, out long pawn);
         if (en == null)
         {
             mw.InvalidatePawnScanCache();
@@ -333,22 +337,16 @@ public partial class ForgeViewerView : UserControl
         return (items, read.failed);
     }
 
-    // FolderID -1 = items sitting loose in the forge box (not in any user
-    // folder) — labeled "Forge" instead of "Folder -1".
     private static string FolderLabel(int folderId, Dictionary<int, string> names)
         => names.TryGetValue(folderId, out string? name) && !string.IsNullOrEmpty(name) ? name
          : folderId == -1 ? "Forge" : "Folder " + folderId;
 
-    // Last pawn the chain resolution saw — feeds the staged failure
-    // message (distinguishes "no character" from "chain broke").
-    private int _lastResolvedPawn;
+    private long _lastResolvedPawn;
 
-    // Thin wrappers over the shared GameChain helpers (one home for the
-    // chain logic; call sites here stay unchanged).
-    private static List<int> ReadPtrArray(int tarrayAddr) => GameChain.ReadPtrArray(tarrayAddr);
-    private static bool IsGamePtr(int p) => GameChain.IsGamePtr(p);
-    private static int RdPtr(int addr) => GameChain.RdPtr(addr);
-    private static int RdInt(int addr) => GameChain.RdInt(addr);
+    private static List<long> ReadPtrArray(long tarrayAddr) => GameChain.ReadPtrArray64(tarrayAddr);
+    private static bool IsGamePtr(long p) => GameChain.IsGamePtr64(p);
+    private static long RdPtr(long addr) => GameChain.RdPtr64(addr);
+    private static int RdInt(long addr) => GameChain.RdInt64(addr);
 
     private void BtnExport_Click(object sender, RoutedEventArgs e)
     {
@@ -411,15 +409,9 @@ public partial class ForgeViewerView : UserControl
         // Mixed types are fine now — bulk MAX is class-aware per item.
         var typeEntry = CboType.SelectedItem as ItemCard.TypeEntry;
         string typeLabel = (typeEntry != null && !typeEntry.IsAll) ? typeEntry.Label : "selected items";
-        var addresses = new List<int>(selectedAddresses);
+        var addresses = new List<long>(selectedAddresses);
 
-        // Identity of each selected item AS OF THIS SCAN, so the dialog can
-        // skip an address that no longer holds the item the user selected
-        // (sold/dropped → freed → reused by another object). An address with
-        // no entry here is treated as stale by the dialog — that is the point:
-        // the selection survives a rescan, so anything that vanished from the
-        // rebuilt cache is exactly what must not be written to.
-        var identities = new Dictionary<int, ItemIdentity>(addresses.Count);
+        var identities = new Dictionary<long, ItemIdentity>(addresses.Count);
         foreach (var ci in cachedItems)
             if (selectedAddresses.Contains(ci.Address))
                 identities[ci.Address] = new ItemIdentity(ci.EquipmentTemplate, ci.EquipmentID1, ci.EquipmentID2);
@@ -444,31 +436,41 @@ public partial class ForgeViewerView : UserControl
         if (dlg.ShowDialog() == true)
         {
             // Refresh cached items from memory after bulk edit
-            int structSize = Marshal.SizeOf(typeof(ItemNative));
-            foreach (int addr in addresses)
+            bool is64 = Base.Instance.TargetIs64Bit;
+            int structSize = is64 ? Marshal.SizeOf(typeof(ItemNative64)) : Marshal.SizeOf(typeof(ItemNative));
+            foreach (long addr in addresses)
             {
                 try
                 {
                     byte[] data = Base.Instance.ReadMemory(addr, structSize);
-                    ItemNative native = Base.Push<ItemNative>(data);
-                    ItemUser user = Base.ItemToUser(native);
+                    ItemUser user;
+                    string name;
+                    ItemIconSpec? icon;
+                    if (is64)
+                    {
+                        ItemNative64 native64 = Base.Push<ItemNative64>(data);
+                        user = Base.ItemToUser(native64);
+                        name = ItemNames.DisplayName64(addr - DDLayout.X64.ItemNativeOffset);
+                        if (string.IsNullOrWhiteSpace(name))
+                            name = user.Quality2 + " " + TypeLabel(user.EquipmentType);
+                        icon = ItemIconSpec.FromLive64(addr, native64);
+                    }
+                    else
+                    {
+                        ItemNative native = Base.Push<ItemNative>(data);
+                        user = Base.ItemToUser(native);
+                        name = SafeReadName(unchecked((int)addr), native, user);
+                        icon = ItemIconSpec.FromLive(unchecked((int)addr), native);
+                    }
                     for (int i = 0; i < cachedItems.Count; i++)
                     {
                         if (cachedItems[i].Address == addr)
                         {
                             cachedItems[i].User = user;
-                            // The strings have to be re-read too, not just the
-                            // struct: BuildSearchHaystack pulls Name/Description/
-                            // ForgerName off the cached item, so rebuilding it
-                            // from stale strings leaves the search box (and the
-                            // card text) matching the pre-edit values until a
-                            // full rescan. Bulk edit writes all three — and since
-                            // the watermark, Description changes on EVERY bulk
-                            // edit, not just ones that set description text.
-                            cachedItems[i].Name = SafeReadName(addr, native, user);
+                            cachedItems[i].Name = name;
                             cachedItems[i].Description = SafeReadUni(addr, "Description");
                             cachedItems[i].ForgerName = SafeReadUni(addr, "ForgerName");
-                            cachedItems[i].Icon = ItemIconSpec.FromLive(addr, native);
+                            cachedItems[i].Icon = icon;
                             cachedItems[i].SearchText = BuildSearchHaystack(cachedItems[i], _folderNames);
                             break;
                         }
@@ -686,17 +688,47 @@ public partial class ForgeViewerView : UserControl
         var folders = ReadFolderNames(en.HeroMgr);
         var items = new List<CachedItem>(en.Addresses.Count);
         int failed = 0;
-        int structSize = Marshal.SizeOf(typeof(ItemNative));
+        bool is64 = Base.Instance.TargetIs64Bit;
+        int structSize = is64 ? Marshal.SizeOf(typeof(ItemNative64)) : Marshal.SizeOf(typeof(ItemNative));
+        int itemOff = DDLayout.Current.ItemNativeOffset;
         for (int i = 0; i < en.Addresses.Count; i++)
         {
-            int address = en.Addresses[i];
+            long address = en.Addresses[i];
             try
             {
                 byte[] data = Base.Instance.ReadMemory(address, structSize);
-                ItemNative native = Base.Push<ItemNative>(data);
-                ItemUser user = Base.ItemToUser(native);
-                string name = SafeReadName(address, native, user);
-                string baseName = ItemNames.BaseName(address - 0x38);
+                ItemUser user;
+                long equipTemplate;
+                int folderId, id1, id2;
+                ItemIconSpec? icon;
+                string name, baseName;
+                if (is64)
+                {
+                    var native64 = Base.Push<ItemNative64>(data);
+                    user = Base.ItemToUser(native64);
+                    equipTemplate = native64.EquipmentTemplate;
+                    folderId = native64.FolderID;
+                    id1 = native64.EquipmentID1;
+                    id2 = native64.EquipmentID2;
+                    icon = ItemIconSpec.FromLive64(address, native64);
+                    name = ItemNames.DisplayName64(address - itemOff);
+                    if (string.IsNullOrWhiteSpace(name)) name = SafeReadUni(address, "EquipmentName");
+                    if (string.IsNullOrWhiteSpace(name)) name = QualityDisplay.Name(user.Quality2) + " " + TypeLabel(user.EquipmentType);
+                    baseName = ItemNames.BaseName64(address - itemOff);
+                }
+                else
+                {
+                    int a32 = unchecked((int)address);
+                    ItemNative native = Base.Push<ItemNative>(data);
+                    user = Base.ItemToUser(native);
+                    equipTemplate = (uint)native.EquipmentTemplate;
+                    folderId = native.FolderID;
+                    id1 = native.EquipmentID1;
+                    id2 = native.EquipmentID2;
+                    icon = ItemIconSpec.FromLive(a32, native);
+                    name = SafeReadName(a32, native, user);
+                    baseName = ItemNames.BaseName(a32 - 0x38);
+                }
                 string description = SafeReadUni(address, "Description");
                 string forgerName = SafeReadUni(address, "ForgerName");
 
@@ -707,23 +739,17 @@ public partial class ForgeViewerView : UserControl
                     BaseName = baseName,
                     Description = description,
                     ForgerName = forgerName,
-                    EquipmentTemplate = native.EquipmentTemplate,
+                    EquipmentTemplate = equipTemplate,
                     User = user,
-                    FolderID = native.FolderID,
-                    EquipmentID1 = native.EquipmentID1,
-                    EquipmentID2 = native.EquipmentID2,
+                    FolderID = folderId,
+                    EquipmentID1 = id1,
+                    EquipmentID2 = id2,
                     IsHero = en.HeroAddrs.Contains(address),
-                    Icon = ItemIconSpec.FromLive(address, native)
+                    Icon = icon
                 };
                 cached.SearchText = BuildSearchHaystack(cached, folders);
                 items.Add(cached);
             }
-            // Per-item races are expected and deliberately swallowed (an item
-            // can be sold/moved mid-scan). But they must still be COUNTED:
-            // without that, every address failing produced an empty cache that
-            // was published as a successful scan, i.e. a working forge looked
-            // like an empty one — the exact symptom that is hardest to
-            // diagnose remotely.
             catch { failed++; }
             if (progress != null && ((i + 1) % 50 == 0 || i + 1 == en.Addresses.Count))
                 progress.Report(i + 1);
@@ -733,46 +759,36 @@ public partial class ForgeViewerView : UserControl
         return (items, folders, failed);
     }
 
-    // ── Folder names — authoritative (HeroManager.ItemFolders) ────
-    //
-    // UDunDefHeroManager.ItemFolders is a TArray<FItemFolder> at
-    // HeroManager + 0x0098 (data, Num@+0x9C). FItemFolder (stride 24):
-    //   +0x00 ParentID  +0x04 FolderID  +0x08 FolderName (FString:
-    //   Data@+0x08, Num@+0x0C incl. null)  +0x14 Tag.
-    // SDK-confirmed + matches DD_ModMenu list_folders (hm->ItemFolders →
-    // f.FolderID / f.FolderName). Reuses the same verified HeroManager
-    // chain as the item enumeration — no scan, no heuristic.
-
-    // Takes the HeroManager the enumeration already resolved — walking the
-    // pawn chain a second time per scan (and re-running the seed pin) was
-    // pure overhead.
-    private static Dictionary<int, string> ReadFolderNames(int heroMgr)
+    private static Dictionary<int, string> ReadFolderNames(long heroMgr)
     {
         var names = new Dictionary<int, string>();
         if (!IsGamePtr(heroMgr)) return names;
 
-        // ItemFolders by name; 0x98 (live-verified) when the reader isn't trusted.
-        int folders = GameReflection.FieldOffset(heroMgr, "ItemFolders");
-        if (folders <= 0) folders = 0x98;
-        int dataPtr = RdPtr(heroMgr + folders);       // ItemFolders TArray.Data
-        int num     = RdInt(heroMgr + folders + 4);   // ItemFolders TArray.Num
+        int folders = GameReflection.FieldOffset64(heroMgr, "ItemFolders");
+        if (folders <= 0) folders = DDLayout.Current.HeroMgrItemFolders;
+        if (!Base.Instance.ReadTArray(heroMgr + folders, out long dataPtr, out int num, out _)) return names;
         if (!IsGamePtr(dataPtr) || num <= 0 || num > 100000) return names;
 
-        const int Stride = 24;                 // sizeof(FItemFolder)
+        bool is64 = Base.Instance.TargetIs64Bit;
+        int stride = is64 ? 28 : 24;
         byte[]? block;
-        try { block = Base.Instance.ReadMemory(dataPtr, num * Stride); }
+        try { block = Base.Instance.ReadMemory(dataPtr, num * stride); }
         catch { return names; }
-        if (block == null || block.Length < num * Stride) return names;
+        if (block == null || block.Length < num * stride) return names;
 
         for (int i = 0; i < num; i++)
         {
-            int b = i * Stride;
-            int folderId = BitConverter.ToInt32(block, b + 0x04); // FItemFolder.FolderID
-            int strPtr   = BitConverter.ToInt32(block, b + 0x08); // FolderName.Data
-            int strLen   = BitConverter.ToInt32(block, b + 0x0C); // FolderName.Num (incl null)
+            int b = i * stride;
+            int folderId = BitConverter.ToInt32(block, b + 0x04);
+            long strPtr  = is64 ? BitConverter.ToInt64(block, b + 0x08) : BitConverter.ToUInt32(block, b + 0x08);
+            int strLen   = BitConverter.ToInt32(block, b + (is64 ? 0x10 : 0x0C));
             if (!IsGamePtr(strPtr) || strLen <= 1 || strLen > 512) continue;
-            string? name = Base.ReadUniDirect(strPtr, strLen - 1);
-            if (!string.IsNullOrEmpty(name)) names[folderId] = name;
+            byte[]? strBytes = Base.Instance.TryReadMemory(strPtr, (strLen - 1) * 2);
+            if (strBytes != null)
+            {
+                string name = Encoding.Unicode.GetString(strBytes).TrimEnd('\0');
+                if (!string.IsNullOrEmpty(name)) names[folderId] = name;
+            }
         }
         return names;
     }
@@ -1041,7 +1057,7 @@ public partial class ForgeViewerView : UserControl
         EmptyIcon.Text = ((char)(scanned ? 0xE721 : 0xE71C)).ToString();
     }
 
-    private void OpenItemEditor(int address, string name)
+    private void OpenItemEditor(long address, string name)
     {
         try
         {
@@ -1122,11 +1138,11 @@ public partial class ForgeViewerView : UserControl
 
     // ── Name reading (ported from original) ──────────────────────
 
-    private static string SafeReadUni(int address, string field)
+    private static string SafeReadUni(long address, string field)
     {
         try
         {
-            string v = Base.ReadUni<ItemNative>(address, field);
+            string v = Base.ReadItemString(address, field);
             return v ?? string.Empty;
         }
         catch { return string.Empty; }

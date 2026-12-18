@@ -4,7 +4,7 @@ using System.Globalization;
 
 internal class ItemUser
 {
-	private int _EquipmentTemplate;
+	private long _EquipmentTemplate;
 
 	private int _Blocking;
 
@@ -207,7 +207,7 @@ internal class ItemUser
 		}
 		set
 		{
-			if (int.TryParse(value, NumberStyles.HexNumber, null, out var result))
+			if (long.TryParse(value, NumberStyles.HexNumber, null, out var result))
 			{
 				_EquipmentTemplate = result;
 			}

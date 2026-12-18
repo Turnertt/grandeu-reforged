@@ -225,4 +225,59 @@ public class MaxItemConfig
 
         return item;
     }
+
+    internal ItemNative64 ApplyTo(ItemNative64 item, byte weaponType)
+    {
+        ItemUser cur = Base.ItemToUser(item);
+        EquipmentType t = cur.EquipmentType;
+
+        if (HeroHealth.HasValue)  item.StatModifiers[0] = HeroHealth.Value;
+        if (HeroSpeed.HasValue)   item.StatModifiers[1] = HeroSpeed.Value;
+        if (HeroDamage.HasValue)  item.StatModifiers[2] = HeroDamage.Value;
+        if (HeroCasting.HasValue) item.StatModifiers[3] = HeroCasting.Value;
+        if (HeroSkill1.HasValue)  item.StatModifiers[4] = HeroSkill1.Value;
+        if (HeroSkill2.HasValue)  item.StatModifiers[5] = HeroSkill2.Value;
+        if (TowerHealth.HasValue) item.StatModifiers[6] = TowerHealth.Value;
+        if (TowerSpeed.HasValue)  item.StatModifiers[7] = TowerSpeed.Value;
+        if (TowerDamage.HasValue) item.StatModifiers[8] = TowerDamage.Value;
+        if (TowerRange.HasValue)  item.StatModifiers[9] = TowerRange.Value;
+
+        if (Damage.HasValue          && MaxCompat.WeaponStatApplies(WeaponStat.Damage,          t, weaponType, item.WeaponDamageBonus              != 0))  item.WeaponDamageBonus              = Damage.Value;
+        if (RangedDamage.HasValue    && MaxCompat.WeaponStatApplies(WeaponStat.RangedDamage,    t, weaponType, item.WeaponAltDamageBonus           != 0))  item.WeaponAltDamageBonus           = RangedDamage.Value;
+        if (Blocking.HasValue        && MaxCompat.WeaponStatApplies(WeaponStat.Blocking,        t, weaponType, item.WeaponBlockingBonus            != 0))  item.WeaponBlockingBonus            = Blocking.Value;
+        if (Knockback.HasValue       && MaxCompat.WeaponStatApplies(WeaponStat.Knockback,       t, weaponType, item.WeaponKnockbackBonus           != 0))  item.WeaponKnockbackBonus           = Knockback.Value;
+        if (ChargeSpeed.HasValue     && MaxCompat.WeaponStatApplies(WeaponStat.ChargeSpeed,     t, weaponType, item.WeaponChargeSpeedBonus         != 0))  item.WeaponChargeSpeedBonus         = ChargeSpeed.Value;
+        if (ShotsPerSecond.HasValue  && MaxCompat.WeaponStatApplies(WeaponStat.ShotsPerSecond,  t, weaponType, item.WeaponShotsPerSecondBonus      != 0))  item.WeaponShotsPerSecondBonus      = ShotsPerSecond.Value;
+        if (NumProjectiles.HasValue  && MaxCompat.WeaponStatApplies(WeaponStat.NumProjectiles,  t, weaponType, item.WeaponNumberOfProjectilesBonus != 0))  item.WeaponNumberOfProjectilesBonus = NumProjectiles.Value;
+        if (ProjectileSpeed.HasValue && MaxCompat.WeaponStatApplies(WeaponStat.ProjectileSpeed, t, weaponType, item.WeaponSpeedOfProjectilesBonus  != 0))  item.WeaponSpeedOfProjectilesBonus  = ProjectileSpeed.Value;
+        if (ClipAmmo.HasValue        && MaxCompat.WeaponStatApplies(WeaponStat.ClipAmmo,        t, weaponType, item.WeaponClipAmmoBonus            != 0))  item.WeaponClipAmmoBonus            = ClipAmmo.Value;
+        if (ReloadSpeed.HasValue     && MaxCompat.WeaponStatApplies(WeaponStat.ReloadSpeed,     t, weaponType, item.WeaponReloadSpeedBonus         != 0))  item.WeaponReloadSpeedBonus         = ReloadSpeed.Value;
+        if (DrawScale.HasValue       && MaxCompat.WeaponStatApplies(WeaponStat.DrawScale,       t, weaponType, item.WeaponDrawScaleMultiplier      != 0f)) item.WeaponDrawScaleMultiplier      = DrawScale.Value;
+        if (SwingSpeed.HasValue      && MaxCompat.WeaponStatApplies(WeaponStat.SwingSpeed,      t, weaponType, item.WeaponSwingSpeedMultiplier     != 0f)) item.WeaponSwingSpeedMultiplier     = SwingSpeed.Value;
+
+        if (Generic.HasValue   && MaxCompat.ResistApplies(t, item.DamageReductions[0].Value != 0)) item.DamageReductions[0].Value = Generic.Value;
+        if (Poison.HasValue    && MaxCompat.ResistApplies(t, item.DamageReductions[1].Value != 0)) item.DamageReductions[1].Value = Poison.Value;
+        if (Fire.HasValue      && MaxCompat.ResistApplies(t, item.DamageReductions[2].Value != 0)) item.DamageReductions[2].Value = Fire.Value;
+        if (Lightning.HasValue && MaxCompat.ResistApplies(t, item.DamageReductions[3].Value != 0)) item.DamageReductions[3].Value = Lightning.Value;
+
+        if (ElementalDamage.HasValue && MaxCompat.ElementalApplies(t, item.WeaponAdditionalDamage.Value != 0))
+            item.WeaponAdditionalDamage.Value = ElementalDamage.Value;
+
+        if (Quality1.HasValue    && item.NameIndex_Base != 0) item.NameIndex_Base = (byte)Quality1.Value;
+        if (QualityFlag.HasValue && item.Mystery != 0)         item.Mystery        = (byte)QualityFlag.Value;
+
+        if (Level.HasValue            && item.Level             != 0) item.Level             = Level.Value;
+        if (MaxLevel.HasValue         && item.MaxEquipmentLevel != 0) item.MaxEquipmentLevel = MaxLevel.Value;
+        if (StoredMana.HasValue       && item.StoredMana        != 0) item.StoredMana        = StoredMana.Value;
+        if (LevelRequirement.HasValue)                                item.ManualLR          = (byte)LevelRequirement.Value;
+        if (ID1.HasValue              && item.EquipmentID1      != 0) item.EquipmentID1      = ID1.Value;
+        if (ID2.HasValue              && item.EquipmentID2      != 0) item.EquipmentID2      = ID2.Value;
+
+        if (MaxValue.HasValue      && item.MaximumSellWorth != 0)  item.MaximumSellWorth = MaxValue.Value;
+        if (MinValue.HasValue      && item.MinimumSellWorth != 0)  item.MinimumSellWorth = MinValue.Value;
+        if (Rating.HasValue        && item.MyRating         != 0f) item.MyRating         = Rating.Value;
+        if (RatingPercent.HasValue && item.MyRatingPercent  != 0f) item.MyRatingPercent  = RatingPercent.Value;
+
+        return item;
+    }
 }

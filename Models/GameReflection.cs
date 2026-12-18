@@ -105,6 +105,7 @@ internal static class GameReflection
     {
         get
         {
+            if (Base.Instance.TargetIs64Bit) return GameReflection64.Status;
             lock (_gate)
             {
                 SyncSession();
@@ -119,6 +120,7 @@ internal static class GameReflection
     {
         get
         {
+            if (Base.Instance.TargetIs64Bit) return GameReflection64.Status + "\nglobals: " + GameReflection64.GlobalsStatus;
             lock (_gate)
             {
                 SyncSession();
@@ -136,11 +138,25 @@ internal static class GameReflection
     // How GNames and GObjects were found this attach (pin / signatures /
     // data-section scan), any disagreement, and the scan timings. Runs the
     // bootstrap if it hasn't run yet.
-    public static string GlobalsStatus { get { lock (_gate) { SyncSession(); FindGlobalsLocked(); return _globalsStatus; } } }
+    public static string GlobalsStatus
+    {
+        get
+        {
+            if (Base.Instance.TargetIs64Bit) return GameReflection64.GlobalsStatus;
+            lock (_gate) { SyncSession(); FindGlobalsLocked(); return _globalsStatus; }
+        }
+    }
 
     // One line for the diagnostic report: was the object list found, how
     // long the walk took, what it found.
-    public static string ObjectListStatus { get { lock (_gate) { SyncSession(); return _objectStatus; } } }
+    public static string ObjectListStatus
+    {
+        get
+        {
+            if (Base.Instance.TargetIs64Bit) return GameReflection64.ObjectListStatus;
+            lock (_gate) { SyncSession(); return _objectStatus; }
+        }
+    }
 
     // The live UDunDefViewportClient instance seen in the last walk (0 =
     // unknown). Lets GameChain keep the TheHeroManager hop pin in step with
@@ -183,7 +199,11 @@ internal static class GameReflection
     // Core.u at the splash screen, or no walk yet), false = off.
     public static bool? Trusted
     {
-        get { lock (_gate) { SyncSession(); if (_trusted == null) EnsureTrustedLocked(); return _trusted; } }
+        get
+        {
+            if (Base.Instance.TargetIs64Bit) return GameReflection64.Trusted;
+            lock (_gate) { SyncSession(); if (_trusted == null) EnsureTrustedLocked(); return _trusted; }
+        }
     }
 
     // ── Object-list utilities for other readers ───────────────────────
@@ -1151,6 +1171,7 @@ internal static class GameReflection
     // optional (the chain route never needs it).
     private static bool FindGlobalsLocked()
     {
+        if (Base.Instance.TargetIs64Bit) return false;
         if (_namesHeader != 0)
         {
             // Names found but the object table not: usually an attach while
@@ -1533,5 +1554,64 @@ internal static class GameReflection
             return b != null && b.Length >= len ? b : null;
         }
         catch { return null; }
+    }
+
+    // ── Unified 64-bit / 32-bit long-address wrappers ───────────────────
+
+    public static long FindLiveHeroManager64()
+        => Base.Instance.TargetIs64Bit ? GameReflection64.FindLiveHeroManager() : (uint)FindLiveHeroManager();
+
+    public static bool? IsLiveHeroManager64(long hm)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.IsLiveHeroManager(hm) : IsLiveHeroManager(unchecked((int)hm));
+
+    public static bool? IsLiveObject64(long obj)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.IsLiveObject(obj) : IsLiveObject(unchecked((int)obj));
+
+    public static List<long> FindWorldInfos64(bool rewalk)
+    {
+        if (Base.Instance.TargetIs64Bit) return GameReflection64.FindWorldInfos(rewalk);
+        var list32 = FindWorldInfos(rewalk);
+        var res = new List<long>(list32.Count);
+        foreach (int w in list32) res.Add((uint)w);
+        return res;
+    }
+
+    public static string ObjectPath64(long obj)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.ObjectPath(obj) : ObjectPath(unchecked((int)obj));
+
+    public static int FieldOffset64(long obj, string field)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.FieldOffset(obj, field) : FieldOffset(unchecked((int)obj), field);
+
+    public static (int offset, uint mask) BoolField64(long obj, string field)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.BoolField(obj, field) : BoolField(unchecked((int)obj), field);
+
+    public static int ForEachInstance64(string className, System.Action<long, long, int> visit)
+    {
+        if (Base.Instance.TargetIs64Bit) return GameReflection64.ForEachInstance(className, visit);
+        return ForEachInstance(className, (o, c, idx) => visit((uint)o, (uint)c, idx), null, default);
+    }
+
+    public static long ClassByName64(string package, string leaf, out string why)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.ClassByName(package, leaf, out why) : (uint)ClassByName(package, leaf, out why);
+
+    public static int ClassFieldOffset64(long cls, string field, out bool torn)
+    {
+        if (Base.Instance.TargetIs64Bit) { torn = false; return GameReflection64.ClassFieldOffset(cls, field); }
+        return ClassFieldOffset(unchecked((int)cls), field, out torn);
+    }
+
+    public static (int offset, uint mask) ClassBoolField64(long cls, string field, out bool torn)
+    {
+        if (Base.Instance.TargetIs64Bit) { torn = false; return GameReflection64.ClassBoolField(cls, field); }
+        return ClassBoolField(unchecked((int)cls), field, out torn);
+    }
+
+    public static int ClassPropertySize64(long cls)
+        => Base.Instance.TargetIs64Bit ? GameReflection64.ClassPropertySize(cls) : ClassPropertySize(unchecked((int)cls));
+
+    public static void RefreshClasses64()
+    {
+        if (Base.Instance.TargetIs64Bit) GameReflection64.RefreshClasses();
+        else RefreshClasses();
     }
 }

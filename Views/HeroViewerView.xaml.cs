@@ -135,13 +135,8 @@ public partial class HeroViewerView : UserControl, ITourDemoHost
             // like the Forge Viewer. The pawn-scan calls serialize on
             // MainWindow's scan gate against the Auto-Kill task.
             LblStatus.Text = "Locating heroes...";
-            int heroMgr = await System.Threading.Tasks.Task.Run(() => ResolveHeroManager(mw));
+            long heroMgr = await System.Threading.Tasks.Task.Run(() => ResolveHeroManager(mw));
 
-            // Auto-recalibrate (self-healing), mirroring the Forge Viewer:
-            // if the chain didn't resolve, re-derive the WorldInfo + seed
-            // structurally from live memory in the background, then retry
-            // once — no trip to Settings → CALIBRATE for the common
-            // post-patch / post-restart miss.
             if (heroMgr == 0)
             {
                 heroMgr = await System.Threading.Tasks.Task.Run(() =>
@@ -162,34 +157,23 @@ public partial class HeroViewerView : UserControl, ITourDemoHost
 
             if (heroMgr == 0)
             {
-                // Staged diagnosis — not running / 64-bit unsupported /
-                // menu (no pawn) / chain broke.
                 string why = GameChain.DescribeScanFailure(_lastResolvedPawn);
                 LblStatus.Text = why;
                 UpdateEmptyState(why);
                 return;
             }
 
-            // LocalLoadedHeroes (stride 8) is the player's FULL hero
-            // roster — verified live to hold every saved hero, vs
-            // ActiveHeroes (stride 4) which is only the in-play hero(es)
-            // and made the viewer look like it showed just one. Both read
-            // through GameChain's self-healing (discovered + pinned)
-            // offsets. Fall back to ActiveHeroes if the full list is
-            // somehow empty.
-            int hm = heroMgr;
+            long hm = heroMgr;
             var heroes = await System.Threading.Tasks.Task.Run(() =>
             {
-                var list = GameChain.ReadLocalHeroes(hm);
-                if (list.Count == 0) list = GameChain.ReadActiveHeroes(hm);
-                // Resolve the hero field layout here (worker) so the card
-                // builds below are cache hits on the UI thread.
-                if (list.Count > 0) HeroFields.Of(list[0]);
+                var list = GameChain.ReadLocalHeroes64(hm);
+                if (list.Count == 0) list = GameChain.ReadActiveHeroes64(hm);
+                if (list.Count > 0) HeroFields.Of64(list[0]);
                 return list;
             });
 
             int shown = 0;
-            foreach (int hero in heroes)
+            foreach (long hero in heroes)
             {
                 var card = TryBuildHeroCard(hero);
                 if (card != null) { CardPanel.Children.Add(card); shown++; }
@@ -217,44 +201,54 @@ public partial class HeroViewerView : UserControl, ITourDemoHost
 
     // ── Card construction ────────────────────────────────────────────
 
-    private Border? TryBuildHeroCard(int hero)
+    private Border? TryBuildHeroCard(long hero)
     {
-        var f = HeroFields.Of(hero);
-        int nativeAddr = hero + f.Native;
-        HeroNative native;
+        var f = HeroFields.Of64(hero);
+        long nativeAddr = hero + f.Native;
         HeroUser u;
+        int level, maxLevel;
+        HeroPortraitSpec? portrait;
         try
         {
-            int size = Marshal.SizeOf(typeof(HeroNative));
-            native = Base.Push<HeroNative>(Base.Instance.ReadMemory(nativeAddr, size));
-            u = Base.HeroToUser(native);
+            if (Base.Instance.TargetIs64Bit)
+            {
+                int size = Marshal.SizeOf(typeof(HeroNative64));
+                var native64 = Base.Push<HeroNative64>(Base.Instance.ReadMemory(nativeAddr, size));
+                u = Base.HeroToUser(native64);
+                level = native64.Level;
+                maxLevel = native64.MaxLevel;
+                portrait = HeroPortraitSpec.FromLive64(hero, native64);
+            }
+            else
+            {
+                int size = Marshal.SizeOf(typeof(HeroNative));
+                var native32 = Base.Push<HeroNative>(Base.Instance.ReadMemory(nativeAddr, size));
+                u = Base.HeroToUser(native32);
+                level = native32.Level;
+                maxLevel = native32.MaxLevel;
+                portrait = HeroPortraitSpec.FromLive(unchecked((int)hero), native32);
+            }
         }
         catch { return null; }
 
-        // Sanity: a real hero has a plausible level (cap is 100; 1000 is
-        // generous). Protects against a stale ActiveHeroes entry pointing at
-        // freed memory. Same bound as GameChain.LooksLikeHero.
-        if (native.Level < 0 || native.Level > 1000) return null;
+        if (level < 0 || level > 1000) return null;
 
         string heroName = StripColorTags(SafeReadHeroName(nativeAddr));
         if (string.IsNullOrWhiteSpace(heroName)) heroName = "(unnamed hero)";
 
-        // Class display name (instance, archetype template as fallback).
-        // One accent colour for every class — per-class colours read noisy.
         string className = ReadFString(hero + f.ClassDisplayName);
         if (string.IsNullOrWhiteSpace(className))
         {
-            int tmpl = RdPtr(hero + f.Template);
+            long tmpl = RdPtr(hero + f.Template);
             if (IsGamePtr(tmpl))
-                className = ReadFString(tmpl + f.ClassDisplayName); // archetype: same class
+                className = ReadFString(tmpl + f.ClassDisplayName);
         }
         if (string.IsNullOrWhiteSpace(className)) className = "Hero";
 
-        // ── Equipment (DD1 in-game paper-doll slot layout) ──
-        int heldHe = RdPtr(hero + f.Weapon);
+        long heldHe = RdPtr(hero + f.Weapon);
         var equipment = ReadPtrArray(hero + f.Equipments);
         var equipped = new List<HeroEquippedSlot>(equipment.Count);
-        foreach (int he in equipment)
+        foreach (long he in equipment)
         {
             var slot = TryReadEquipSlot(he, he == heldHe);
             if (slot != null) equipped.Add(slot);
@@ -266,10 +260,10 @@ public partial class HeroViewerView : UserControl, ITourDemoHost
             NativeAddress = nativeAddr,
             HeroName = heroName,
             ClassName = className,
-            Level = native.Level,
-            MaxLevel = native.MaxLevel,
+            Level = level,
+            MaxLevel = maxLevel,
             User = u,
-            Portrait = HeroPortraitSpec.FromLive(hero, native),
+            Portrait = portrait,
             Equipped = equipped
         };
 
@@ -282,30 +276,45 @@ public partial class HeroViewerView : UserControl, ITourDemoHost
             onSlotDoubleClick: slot => OpenEditor(slot.Address, Base.Genus.Item, slot.Name));
     }
 
-    private HeroEquippedSlot? TryReadEquipSlot(int he, bool held)
+    private HeroEquippedSlot? TryReadEquipSlot(long he, bool held)
     {
-        int addr = he + OFF_HE_ITEMNATIVE;
+        long addr = he + DDLayout.Current.ItemNativeOffset;
         try
         {
-            int size = Marshal.SizeOf(typeof(ItemNative));
-            var native = Base.Push<ItemNative>(Base.Instance.ReadMemory(addr, size));
-            var u = Base.ItemToUser(native);
-            string name = DupeMemory.ItemNameOrEmpty(addr);
-            if (name.Length == 0)
+            ItemUser u;
+            ItemIconSpec? icon;
+            string name;
+            if (Base.Instance.TargetIs64Bit)
+            {
+                int size = Marshal.SizeOf(typeof(ItemNative64));
+                var native64 = Base.Push<ItemNative64>(Base.Instance.ReadMemory(addr, size));
+                u = Base.ItemToUser(native64);
+                icon = ItemIconSpec.FromLive64(addr, native64);
+                name = ItemNames.DisplayName64(he);
+            }
+            else
+            {
+                int size = Marshal.SizeOf(typeof(ItemNative));
+                var native32 = Base.Push<ItemNative>(Base.Instance.ReadMemory(addr, size));
+                u = Base.ItemToUser(native32);
+                icon = ItemIconSpec.FromLive(unchecked((int)addr), native32);
+                name = DupeMemory.ItemNameOrEmpty(unchecked((int)addr));
+            }
+            if (string.IsNullOrWhiteSpace(name))
                 name = QualityDisplay.Name(u.Quality2) + " " + TypeLabel(u.EquipmentType);
             return new HeroEquippedSlot
             {
                 Address = addr,
                 User = u,
                 Name = name,
-                Icon = ItemIconSpec.FromLive(addr, native),
+                Icon = icon,
                 Held = held
             };
         }
         catch { return null; }
     }
 
-    private void OpenEditor(int address, Base.Genus genus, string name)
+    private void OpenEditor(long address, Base.Genus genus, string name)
     {
         try
         {
@@ -318,38 +327,29 @@ public partial class HeroViewerView : UserControl, ITourDemoHost
         }
     }
 
-    // ── Memory helpers (shared GameChain; see Models/GameChain.cs) ───
+    private long _lastResolvedPawn;
 
-    // Last pawn the chain resolution saw — feeds the staged failure message.
-    private int _lastResolvedPawn;
-
-    // Worker-thread safe: takes the window reference instead of calling
-    // Window.GetWindow (UI-thread only).
-    private int ResolveHeroManager(MainWindow main)
+    private long ResolveHeroManager(MainWindow main)
     {
-        // Object-list route first (no character needed) — same shape as the
-        // Forge Viewer; the pawn chain is the fallback.
         _lastResolvedPawn = 0;
-        int hm = GameChain.ResolveHeroManagerByObjectList();
+        long hm = GameChain.ResolveHeroManagerByObjectList64();
         if (hm != 0) return hm;
-        _lastResolvedPawn = main.ResolvePlayerPawnAddress();
-        return GameChain.ResolveHeroManager(_lastResolvedPawn);
+        _lastResolvedPawn = (uint)main.ResolvePlayerPawnAddress();
+        return GameChain.ResolveHeroManager64(_lastResolvedPawn);
     }
 
-    private static List<int> ReadPtrArray(int tarrayAddr) => GameChain.ReadPtrArray(tarrayAddr);
-    private static string ReadFString(int addr) => GameChain.ReadFString(addr);
+    private static List<long> ReadPtrArray(long tarrayAddr) => GameChain.ReadPtrArray64(tarrayAddr);
+    private static string ReadFString(long addr) => GameChain.ReadFString64(addr);
 
-    private string SafeReadHeroName(int nativeAddr)
+    private string SafeReadHeroName(long nativeAddr)
     {
-        try { return Base.ReadUni<HeroNative>(nativeAddr, "HeroName") ?? ""; }
+        try { return Base.ReadHeroString(nativeAddr, "HeroName") ?? ""; }
         catch { return ""; }
     }
 
-    // Shared display helpers — single homes in their owning views (same
-    // pattern as ForgeViewerView.FormatStatValue/GetAccentColor).
     private static string StripColorTags(string s) => ItemDupeView.StripColorTags(s);
     private static string TypeLabel(EquipmentType t) => ForgeViewerView.TypeLabel(t);
 
-    private static bool IsGamePtr(int p) => GameChain.IsGamePtr(p);
-    private static int RdPtr(int addr) => GameChain.RdPtr(addr);
+    private static bool IsGamePtr(long p) => GameChain.IsGamePtr64(p);
+    private static long RdPtr(long addr) => GameChain.RdPtr64(addr);
 }

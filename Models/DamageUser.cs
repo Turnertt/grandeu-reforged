@@ -8,7 +8,7 @@ internal class DamageUser
 
 	private int _Value;
 
-	private int _Type;
+	private long _Type;
 
 	[RefreshProperties(RefreshProperties.All)]
 	public int Value
@@ -43,7 +43,7 @@ internal class DamageUser
 		}
 		set
 		{
-			if (int.TryParse(value, NumberStyles.HexNumber, null, out var result))
+			if (long.TryParse(value, NumberStyles.HexNumber, null, out var result))
 			{
 				_Type = result;
 			}
@@ -54,10 +54,20 @@ internal class DamageUser
 	{
 		_Resist = resist;
 		_Value = n.Value;
-		_Type = n.DamageType;
+		_Type = (uint)n.DamageType;
+	}
+
+	public static DamageUser From64(bool resist, DamageNative64 n)
+	{
+		return new DamageUser(resist, default(DamageNative)) { _Value = n.Value, _Type = n.DamageType };
 	}
 
 	public int GetTypeValue()
+	{
+		return unchecked((int)_Type);
+	}
+
+	public long GetTypeValue64()
 	{
 		return _Type;
 	}

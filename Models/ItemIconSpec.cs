@@ -117,6 +117,72 @@ internal sealed class ItemIconSpec
         catch { return null; }
     }
 
+    public static ItemIconSpec? FromLive64(long nativeAddr, in ItemNative64 native)
+    {
+        try
+        {
+            long equipObj = nativeAddr - DDLayout.X64.ItemNativeOffset;
+            string archPath = "";
+            if (GameChain.IsGamePtr64(native.EquipmentTemplate))
+            {
+                string p = GameReflection.ObjectPath64(native.EquipmentTemplate);
+                if (!string.IsNullOrEmpty(p) && p != "?") archPath = p;
+            }
+
+            string iconMatPath = "";
+            if (GameChain.IsGamePtr64(equipObj))
+            {
+                int off = GameReflection.FieldOffset64(equipObj, "EquipmentIconMat");
+                if (off <= 0) off = DDLayout.X64.EquipIconMat;
+                long matPtr = GameChain.RdPtr64(equipObj + off);
+                if (GameChain.IsGamePtr64(matPtr))
+                {
+                    string p = GameReflection.ObjectPath64(matPtr);
+                    if (!string.IsNullOrEmpty(p) && p != "?") iconMatPath = p;
+                }
+            }
+
+            if (string.IsNullOrEmpty(iconMatPath) && string.IsNullOrEmpty(archPath))
+                return null;
+
+            bool hasOverrides = ItemColors.IsSet(native.PrimaryColorOverride) || ItemColors.IsSet(native.SecondaryColorOverride);
+            LinearColorNative prim, sec;
+            bool hasResolved;
+            if (hasOverrides)
+            {
+                prim = native.PrimaryColorOverride;
+                sec = native.SecondaryColorOverride;
+                hasResolved = true;
+            }
+            else
+            {
+                bool okP = ItemColors.TryDefault(native, primary: true, out prim);
+                bool okS = ItemColors.TryDefault(native, primary: false, out sec);
+                hasResolved = okP && okS;
+            }
+
+            float rating = float.IsFinite(native.MyRatingPercent) ? Math.Clamp(native.MyRatingPercent, 0f, 1f) : 0f;
+            string elemKey = "resist_generic";
+            if (GameChain.IsGamePtr64(native.WeaponAdditionalDamage.DamageType))
+                elemKey = ElementKeyFromPath(GameReflection.ObjectPath64(native.WeaponAdditionalDamage.DamageType));
+
+            return new ItemIconSpec
+            {
+                ArchetypePath = archPath,
+                IconMatPath = iconMatPath,
+                HasOverrides = hasOverrides,
+                HasResolvedColors = hasResolved,
+                PrimaryColor = prim,
+                SecondaryColor = sec,
+                PrimaryColorSet = native.PrimaryColorSet,
+                SecondaryColorSet = native.SecondaryColorSet,
+                RatingPercent = rating,
+                ElementalIconKey = elemKey,
+            };
+        }
+        catch { return null; }
+    }
+
     // Capture from a saved ItemTemplate (works completely offline).
     public static ItemIconSpec? FromTemplate(ItemTemplate t)
     {
@@ -307,6 +373,88 @@ internal sealed class HeroPortraitSpec
                         if (ab2.Length == 0) ab2 = ReadStatIcon(tmpl, "EquipmentStatIcons", OFF_HERO_EQUIP_STAT_ICONS, 6);
                         if (ab1.Length == 0) ab1 = ReadStatIcon(tmpl, "StatIcons", 0x36C, 5);
                         if (ab2.Length == 0) ab2 = ReadStatIcon(tmpl, "StatIcons", 0x36C, 6);
+                    }
+                }
+            }
+            catch { }
+
+            return new HeroPortraitSpec
+            {
+                PortraitMatPath = matPath,
+                Ability1IconPath = ab1,
+                Ability2IconPath = ab2,
+                Color1 = native.Color1,
+                Color2 = native.Color2,
+                Color3 = native.Color3,
+            };
+        }
+        catch { return null; }
+    }
+
+    public static HeroPortraitSpec? FromLive64(long heroObj, in HeroNative64 native)
+    {
+        try
+        {
+            if (!GameChain.IsGamePtr64(heroObj)) return null;
+            string matPath = "";
+
+            int instOff = GameReflection.FieldOffset64(heroObj, "MyHeroIconMatInst");
+            if (instOff <= 0) instOff = DDLayout.X64.HeroIconMatInst;
+            long instPtr = GameChain.RdPtr64(heroObj + instOff);
+            if (GameChain.IsGamePtr64(instPtr))
+            {
+                int parentOff = GameReflection.FieldOffset64(instPtr, "Parent");
+                if (parentOff <= 0) parentOff = DDLayout.X64.MatInstParent;
+                long parentPtr = GameChain.RdPtr64(instPtr + parentOff);
+                if (GameChain.IsGamePtr64(parentPtr))
+                {
+                    string p = GameReflection.ObjectPath64(parentPtr);
+                    if (!string.IsNullOrEmpty(p) && p != "?") matPath = p;
+                }
+            }
+
+            if (string.IsNullOrEmpty(matPath))
+            {
+                int matOff = GameReflection.FieldOffset64(heroObj, "HeroIconMaterial");
+                if (matOff <= 0) matOff = DDLayout.X64.HeroIconMaterial;
+                long matPtr = GameChain.RdPtr64(heroObj + matOff);
+                if (GameChain.IsGamePtr64(matPtr))
+                {
+                    string p = GameReflection.ObjectPath64(matPtr);
+                    if (!string.IsNullOrEmpty(p) && p != "?") matPath = p;
+                }
+            }
+
+            if (string.IsNullOrEmpty(matPath)) return null;
+
+            string ab1 = "", ab2 = "";
+            try
+            {
+                string ReadStatIcon64(long obj, string field, int fallbackOff, int index)
+                {
+                    int off = GameReflection.FieldOffset64(obj, field);
+                    if (off <= 0) off = fallbackOff;
+                    long p = GameChain.RdPtr64(obj + off + index * 8L);
+                    if (!GameChain.IsGamePtr64(p)) return "";
+                    string s = GameReflection.ObjectPath64(p);
+                    return s == "?" ? "" : s;
+                }
+
+                ab1 = ReadStatIcon64(heroObj, "EquipmentStatIcons", DDLayout.X64.HeroEquipmentStatIcons, 5);
+                ab2 = ReadStatIcon64(heroObj, "EquipmentStatIcons", DDLayout.X64.HeroEquipmentStatIcons, 6);
+                if (ab1.Length == 0) ab1 = ReadStatIcon64(heroObj, "StatIcons", DDLayout.X64.HeroStatIcons, 5);
+                if (ab2.Length == 0) ab2 = ReadStatIcon64(heroObj, "StatIcons", DDLayout.X64.HeroStatIcons, 6);
+
+                if (ab1.Length == 0 || ab2.Length == 0)
+                {
+                    var hf = HeroFields.Of64(heroObj);
+                    long tmpl = GameChain.RdPtr64(heroObj + hf.Template);
+                    if (GameChain.IsGamePtr64(tmpl))
+                    {
+                        if (ab1.Length == 0) ab1 = ReadStatIcon64(tmpl, "EquipmentStatIcons", DDLayout.X64.HeroEquipmentStatIcons, 5);
+                        if (ab2.Length == 0) ab2 = ReadStatIcon64(tmpl, "EquipmentStatIcons", DDLayout.X64.HeroEquipmentStatIcons, 6);
+                        if (ab1.Length == 0) ab1 = ReadStatIcon64(tmpl, "StatIcons", DDLayout.X64.HeroStatIcons, 5);
+                        if (ab2.Length == 0) ab2 = ReadStatIcon64(tmpl, "StatIcons", DDLayout.X64.HeroStatIcons, 6);
                     }
                 }
             }

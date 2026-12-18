@@ -67,23 +67,17 @@ public partial class WelcomeView : UserControl
             }
         }
 
-        // A 64-bit game used to read as "Connected" here while nothing in the
-        // tool actually worked — the worst possible message, since it points
-        // the user away from the real cause.
-        if (running && _is32Bit == false)
-        {
-            StatusDot.Fill = (Brush)FindResource("DangerBrush");
-            StatusLabel.Text = "DunDefGame.exe is 64-bit · not supported";
-        }
-        else if (running)
+        if (running)
         {
             StatusDot.Fill = (Brush)FindResource("SuccessBrush");
-            StatusLabel.Text = "Connected · DunDefGame.exe";
+            StatusLabel.Text = _is32Bit == false ? "Connected · DunDefGame.exe (64-bit)"
+                             : _is32Bit == true  ? "Connected · DunDefGame.exe (32-bit)"
+                             : "Connected · DunDefGame.exe";
         }
         else
         {
             StatusDot.Fill = (Brush)FindResource("DangerBrush");
-            StatusLabel.Text = "DunDefGame.exe not running · 32-bit game only";
+            StatusLabel.Text = "DunDefGame.exe not running";
         }
     }
 

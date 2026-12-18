@@ -19,25 +19,24 @@ internal static class HeroFields
     }
 
     public static readonly Layout Fallback = new(0x424, 0x444, 0x504, 0x52C, 0x530, 0x564, 0x5B0, 0x5C8, 0x5D8, ByName: false);
+    public static readonly Layout Fallback64 = new(0x57C, 0x59C, 0x68C, 0x6B4, 0x6B8, 0x6FC, 0x754, 0x774, 0x78C, ByName: false);
 
     private static readonly object _gate = new();
     private static (int pid, long gen, string text) _logged;
 
-    // GameReflection caches each lookup per class, so this is cheap per hero
-    // after the first. A partly resolved layout would mix this build's
-    // offsets with a possibly stale literal, so any miss is the fallback.
-    public static Layout Of(int hero)
+    public static Layout Of(int hero) => Of64((uint)hero);
+
+    public static Layout Of64(long hero)
     {
-        // No hero yet (a joining player's PRI): nothing to resolve, and
-        // nothing to log — the fallback line would claim reflection is off.
-        if (!GameChain.IsGamePtr(hero)) return Fallback;
-        int Off(string name) => GameReflection.FieldOffset(hero, name);
+        Layout fb = Base.Instance.TargetIs64Bit ? Fallback64 : Fallback;
+        if (!GameChain.IsGamePtr64(hero)) return fb;
+        int Off(string name) => GameReflection.FieldOffset64(hero, name);
         var l = new Layout(Off("HeroClassDisplayName"), Off("ClassNameColor"), Off("HeroHealthModifier"),
             Off("HeroLevel"), Off("HeroLevelCap"), Off("HeroName"), Off("HeroEquipments"),
             Off("HeroWeaponEquipment"), Off("BasedOnHeroTemplate"), ByName: true);
         if (l.ClassDisplayName <= 0 || l.ClassNameColor <= 0 || l.Native <= 0 || l.Level <= 0 || l.LevelCap <= 0 ||
             l.Name <= 0 || l.Equipments <= 0 || l.Weapon <= 0 || l.Template <= 0)
-            l = Fallback;
+            l = fb;
         Note(l);
         return l;
     }

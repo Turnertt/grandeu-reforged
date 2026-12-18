@@ -53,9 +53,12 @@ public partial class SettingsView : UserControl
         {
             var procs = System.Diagnostics.Process.GetProcessesByName("DunDefGame");
             if (procs.Length > 0)
-                TxtStatusGame.Text = GameChain.GameIs32Bit() == false
-                    ? "Running — but 64-bit, which isn't supported"
-                    : "Running";
+            {
+                bool? is32 = GameChain.GameIs32Bit();
+                TxtStatusGame.Text = is32 == false ? "Running (64-bit)"
+                                   : is32 == true  ? "Running (32-bit)"
+                                   : "Running";
+            }
             else
                 TxtStatusGame.Text = "Not running";
             foreach (var p in procs) { try { p.Dispose(); } catch { } }
@@ -327,6 +330,17 @@ public partial class SettingsView : UserControl
     private void BtnCalibrate_Click(object sender, RoutedEventArgs e)
     {
         if (Window.GetWindow(this) is not MainWindow main) return;
+        if (Base.Instance.TargetIs64Bit)
+        {
+            GameReflection64.RefreshClasses();
+            LayoutRegistry.Ensure();
+            Base.RaiseMessage(
+                "64-bit Dungeon Defenders auto-calibrates on every attach — no manual calibration is needed.\n\n" +
+                LayoutRegistry.Summary + "\n" + GameReflection64.GlobalsStatus,
+                "64-bit Setup Check");
+            SyncFromState();
+            return;
+        }
         var dlg = new CalibrationDialog(main) { Owner = main };
         dlg.ShowDialog();
         SyncFromState(); // pick up the new pin/status

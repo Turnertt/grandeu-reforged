@@ -32,7 +32,7 @@ public partial class CalibrationDialog : Window
         _step = 0;
         LblStep.Text = "Step 1 of 4 — game check";
         LblInstruction.Text =
-            "Start Dungeon Defenders (the 32-bit Steam build) and load your save. " +
+            "Start Dungeon Defenders and load your save. " +
             "Press CONTINUE when the game is running.";
         BtnSkip.Visibility = Visibility.Collapsed;
     }
@@ -101,10 +101,9 @@ public partial class CalibrationDialog : Window
         }
         if (is32 == false)
         {
-            AddResult(false, "Game bitness",
-                "The running game is 64-bit. This tool only works on the 32-bit " +
-                "version of Dungeon Defenders — switch builds and start over.");
-            return; // hard stop; user must fix and retry
+            AddResult(true, "Game process", "running, 64-bit build (auto-calibrates automatically)");
+            ShowDone(combatChecked: false);
+            return;
         }
         AddResult(true, "Game process", "running, 32-bit build");
         ShowStep1();

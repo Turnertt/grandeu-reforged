@@ -89,6 +89,8 @@ internal sealed class ItemDupeValues
     ];
     private static readonly FieldInfo[] Fields = StatFields.Concat(AppearanceFields)
         .Select(n => typeof(ItemNative).GetField(n)!).ToArray();
+    private static readonly FieldInfo[] Fields64 = StatFields.Concat(AppearanceFields)
+        .Select(n => typeof(ItemNative64).GetField(n)!).ToArray();
 
     public Dictionary<string, JsonElement> Scalars { get; set; } = new();
     public int[] Stats { get; set; } = new int[10];
@@ -157,6 +159,33 @@ internal sealed class ItemDupeValues
         return v;
     }
 
+    public static ItemDupeValues Capture(in ItemNative64 n)
+    {
+        var v = new ItemDupeValues
+        {
+            Stats = (int[])n.StatModifiers.Clone(),
+            Resistances = n.DamageReductions.Select(d => d.Value).ToArray(),
+            ElementalDamage = n.WeaponAdditionalDamage.Value,
+            PrimaryColor = ColorValues(n.PrimaryColorOverride),
+            SecondaryColor = ColorValues(n.SecondaryColorOverride),
+            DefinitionFlags = n.Flags,
+            DefinitionBytes = DefinitionBytesOf(n)
+        };
+        if (n._InstancePad is { Length: >= PadNumericEnd } pad)
+        {
+            v.StatEquipmentIDs = Ints(pad, PadStatIds);
+            v.StatEquipmentTiers = Ints(pad, PadStatTiers);
+            v.QualityBeamColor = Enumerable.Range(0, 4).Select(i => BitConverter.ToSingle(pad, PadBeamColor + i * 4)).ToArray();
+            v.FeatureArray = Ints(pad, PadFeatures);
+            if (v.QualityBeamColor.Any(f => !float.IsFinite(f))) v.QualityBeamColor = null;
+        }
+        if (ItemColors.TryDefault(n, primary: true, out var primaryDefault)) v.DefaultPrimaryColor = ColorValues(primaryDefault);
+        if (ItemColors.TryDefault(n, primary: false, out var secondaryDefault)) v.DefaultSecondaryColor = ColorValues(secondaryDefault);
+        foreach (var f in Fields64) v.Scalars.Add(f.Name, JsonSerializer.SerializeToElement(f.GetValue(n), f.FieldType));
+        v.Validate();
+        return v;
+    }
+
     public void Validate()
     {
         if (Stats == null || Stats.Length != 10 || Resistances == null || Resistances.Length != 4 ||
@@ -194,7 +223,55 @@ internal sealed class ItemDupeValues
         return b;
     }
 
+    private static byte[] DefinitionBytesOf(in ItemNative64 n)
+    {
+        var b = new byte[9];
+        for (int i = 0; i < 3; i++) b[i] = n.R1 != null && n.R1.Length > i ? n.R1[i] : (byte)0;
+        b[3] = n.Mystery;
+        for (int i = 0; i < 5; i++) b[4 + i] = n.R2 != null && n.R2.Length > i ? n.R2[i] : (byte)0;
+        return b;
+    }
+
     public ItemNative Apply(ItemNative target) => Apply(target, DefaultInstanceMask);
+
+    public ItemNative64 Apply(ItemNative64 target, uint instanceMask)
+    {
+        Validate();
+        object boxed = target;
+        foreach (var f in Fields64)
+            f.SetValue(boxed, Scalars[f.Name].Deserialize(f.FieldType));
+        var merged = (ItemNative64)boxed;
+        merged.StatModifiers = (int[])Stats.Clone();
+        merged.DamageReductions = target.DamageReductions == null ? new DamageNative64[4] : (DamageNative64[])target.DamageReductions.Clone();
+        for (int i = 0; i < 4; i++) merged.DamageReductions[i].Value = Resistances[i];
+        merged.WeaponAdditionalDamage.Value = ElementalDamage;
+        merged.PrimaryColorOverride = Color(PrimaryColor);
+        merged.SecondaryColorOverride = Color(SecondaryColor);
+        if (DefinitionFlags is int flags)
+            merged.Flags = DupeMemory.MergeFlags(flags, target.Flags, instanceMask);
+        if (DefinitionBytes is { Length: 9 } db)
+        {
+            merged.R1 = [db[0], db[1], db[2]];
+            merged.Mystery = db[3];
+            merged.R2 = [db[4], db[5], db[6], db[7], db[8]];
+        }
+        if (target._InstancePad is { Length: >= PadNumericEnd } targetPad)
+        {
+            byte[] pad = (byte[])targetPad.Clone();
+            void Put(int[]? values, int offset)
+            {
+                if (values is { Length: 10 })
+                    for (int i = 0; i < 10; i++) BitConverter.GetBytes(values[i]).CopyTo(pad, offset + i * 4);
+            }
+            Put(StatEquipmentIDs, PadStatIds);
+            Put(StatEquipmentTiers, PadStatTiers);
+            Put(FeatureArray, PadFeatures);
+            if (QualityBeamColor is { Length: 4 })
+                for (int i = 0; i < 4; i++) BitConverter.GetBytes(QualityBeamColor[i]).CopyTo(pad, PadBeamColor + i * 4);
+            merged._InstancePad = pad;
+        }
+        return merged;
+    }
 
     public ItemNative Apply(ItemNative target, uint instanceMask)
     {

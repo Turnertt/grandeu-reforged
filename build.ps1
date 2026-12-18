@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 
 $ScriptDir   = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Csproj      = Join-Path $ScriptDir 'Modinator.csproj'
-$PublishDir  = Join-Path $ScriptDir 'bin\Release\net8.0-windows\win-x86\publish'
+$PublishDir  = Join-Path $ScriptDir 'bin\Release\net8.0-windows\win-x64\publish'
 $OutputDir   = Join-Path $ScriptDir 'output'
 $OutputExe   = Join-Path $OutputDir 'GrandeuReforged.exe'
 
@@ -22,11 +22,11 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 # Stop any running copy so the build can replace the file.
 Get-Process -Name 'GrandeuReforged' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-Write-Host 'Building Grandeu: Reforged (Release, win-x86, single-file, framework-dependent)...' -ForegroundColor Cyan
+Write-Host 'Building Grandeu: Reforged (Release, win-x64, single-file, framework-dependent)...' -ForegroundColor Cyan
 
 & dotnet publish $Csproj `
     -c Release `
-    -r win-x86 `
+    -r win-x64 `
     -p:SelfContained=false `
     -p:PublishSingleFile=true
 
@@ -48,5 +48,5 @@ Copy-Item -Path $BuiltExe -Destination $OutputExe -Force
 $SizeKB = [math]::Round((Get-Item $OutputExe).Length / 1KB, 1)
 Write-Host ''
 Write-Host "Done. $OutputExe ($SizeKB KB)" -ForegroundColor Green
-Write-Host 'End-users need the .NET 8 Desktop Runtime (x86):' -ForegroundColor Yellow
+Write-Host 'End-users need the .NET 8 Desktop Runtime (x64):' -ForegroundColor Yellow
 Write-Host '  https://dotnet.microsoft.com/download/dotnet/8.0' -ForegroundColor Yellow

@@ -650,7 +650,7 @@ public partial class MainWindow : Window
 
     // ── Show editor ─────────────────────────────────────────────────
 
-    internal void ShowEditor(int address, Base.Genus genus, string name, bool isFloat = false)
+    internal void ShowEditor(long address, Base.Genus genus, string name, bool isFloat = false)
     {
         // Remember where we came from so the editor's BACK button can return to it.
         _lastContentBeforeEditor = ContentArea.Content;
@@ -658,9 +658,9 @@ public partial class MainWindow : Window
         {
             Base.Genus.Item => new Views.ItemEditView(address, name),
             Base.Genus.Hero => new Views.HeroEditView(address, name),
-            Base.Genus.Misc => new Views.MiscEditView(address, isFloat, name),
-            Base.Genus.Location => new Views.LocationEditView(address),
-            Base.Genus.Tower => new Views.TowerEditView(address, name),
+            Base.Genus.Misc => new Views.MiscEditView(unchecked((int)address), isFloat, name),
+            Base.Genus.Location => new Views.LocationEditView(unchecked((int)address)),
+            Base.Genus.Tower => new Views.TowerEditView(unchecked((int)address), name),
             _ => null
         };
         TourOverlay.Dismiss();
@@ -784,7 +784,8 @@ public partial class MainWindow : Window
             false => "DID NOT END CLEANLY (crash or force-close) — attach modinator_log.prev.txt too",
             _ => "no record",
         }));
-        L("game build : last seen " + (Prefs.Current.LastGameBuild ?? "none yet") + "  (from the exe file)");
+        L("game build : last seen 32-bit=" + (Prefs.Current.LastGameBuild ?? "none") +
+          "  64-bit=" + (Prefs.Current.LastGameBuild64 ?? "none") + "  (from the exe file)");
 
         try
         {
@@ -794,7 +795,7 @@ public partial class MainWindow : Window
             {
                 bool? is32 = GameChain.GameIs32Bit();
                 L($"game       : running  pid={procs[0].Id}  instances={procs.Length}  " +
-                  (is32 == true ? "32-bit" : is32 == false ? "64-BIT (UNSUPPORTED)" : "bitness unknown"));
+                  (is32 == true ? "32-bit" : is32 == false ? "64-bit" : "bitness unknown"));
             }
             foreach (var p in procs) { try { p.Dispose(); } catch { } }
         }
@@ -819,6 +820,36 @@ public partial class MainWindow : Window
                     return sb.ToString();
                 }
                 L($"handle     : open  (targeting pid {_akTargetPid})");
+
+                if (Base.Instance.TargetIs64Bit)
+                {
+                    L($"mode       : 64-bit DD1 (GameReflection64 + DDLayout.X64)");
+                    L($"module     : base=0x{Base.Instance.ModuleBase:X}  size=0x{Base.Instance.ModuleSize:X}");
+                    long hm64 = GameChain.ResolveHeroManagerByObjectList64();
+                    L($"object list: {GameReflection64.ObjectListStatus}");
+                    if (hm64 != 0)
+                    {
+                        var box = GameChain.ReadItemBox64(hm64);
+                        var heroes = GameChain.ReadLocalHeroes64(hm64);
+                        L($"HeroManager: 0x{hm64:X}  itemBox={box.Count}  localHeroes={heroes.Count}");
+                    }
+                    L("globals    : " + GameReflection64.GlobalsStatus);
+                    LayoutRegistry.Ensure();
+                    L("layout     : " + LayoutRegistry.Report.Replace("\n", "\n             "));
+                    var lay = DDLayout.X64;
+                    long wi64 = _cachedWorldInfo64;
+                    if (wi64 == 0 || !ValidateWorldInfo64(wi64, lay)) wi64 = FindBestWorldInfo64(lay);
+                    if (wi64 == 0)
+                        L("WorldInfo  : NOT FOUND (menu / loading screen) — Auto-Kill / Mana / Towers need this; Forge and Hero do not");
+                    else
+                    {
+                        _cachedWorldInfo64 = wi64;
+                        long gri64 = Base.Instance.ReadPtr(wi64 + lay.WorldInfoGRI);
+                        ResolveGriOffsets64(gri64);
+                        L($"WorldInfo  : 0x{wi64:X}   gameplay level: {(IsGameplayLevel64(gri64) ? "yes" : "no (tavern/lobby/loading)")}   lobby level: {(IsLobbyLevel64(gri64) ? "yes" : "no")}");
+                    }
+                    return sb.ToString();
+                }
 
                 EnsureGameBuildStampChecked();
                 L($"build stamp: live=0x{_liveGameStamp:X8}  saved=0x{Tunables.GameTimeDateStamp:X8}" +
@@ -1610,6 +1641,7 @@ public partial class MainWindow : Window
     // invoked once on a button click.
     public int ResolvePlayerPawnAddress()
     {
+        if (Base.Instance.TargetIs64Bit) return 0;
         // Same gate the AK tick and ForceStructuralReseed use: this path
         // mutates _cachedWorldInfo / _pawnVtable and can run a multi-second
         // structural sweep, and it is called from the Forge/Hero scans and
@@ -1664,10 +1696,19 @@ public partial class MainWindow : Window
     // Dupe reads share the cache gate with AK. Call ONLY on a worker thread:
     // template reference resolution can take time, and AK skips these ticks.
     // Live refreshes never initiate a structural sweep; only an explicit scan does.
-    internal T ReadForDupe<T>(Func<int, T> read, bool discoverWorld = false)
+    internal T ReadForDupe<T>(Func<long, T> read, bool discoverWorld = false)
     {
         lock (_scanStateGate)
         {
+            if (Base.Instance.TargetIs64Bit)
+            {
+                var lay = DDLayout.X64;
+                if (_cachedWorldInfo64 != 0 && !ValidateWorldInfo64(_cachedWorldInfo64, lay))
+                    _cachedWorldInfo64 = 0;
+                if (_cachedWorldInfo64 == 0 && discoverWorld)
+                    _cachedWorldInfo64 = FindBestWorldInfo64(lay);
+                return read(_cachedWorldInfo64);
+            }
             int world = 0;
             if (Base.AttachedPid != 0 && _akTargetPid != Base.AttachedPid)
                 InvalidatePawnScanCache();
@@ -1676,7 +1717,7 @@ public partial class MainWindow : Window
                 if (_cachedWorldInfo != 0 && ValidateCachedWorldInfo()) world = _cachedWorldInfo;
                 else if (discoverWorld) world = _cachedWorldInfo = FindWorldInfoViaPawnScan();
             }
-            return read(world);
+            return read((long)(uint)world);
         }
     }
 
@@ -1796,6 +1837,13 @@ public partial class MainWindow : Window
 
     private void AutoKillTickCore()
     {
+        // 64-bit DD1 path: handled cleanly via GameReflection64 + DDLayout.X64.
+        if (Base.OpenProcess(notify: false) && Base.Instance.TargetIs64Bit)
+        {
+            AutoKillTickCore64();
+            return;
+        }
+
         // Ensure we have a live handle to DunDefGame
         if (GetAKHandle() == IntPtr.Zero)
         {
@@ -2654,10 +2702,10 @@ public partial class MainWindow : Window
     private static extern IntPtr OpenProcess2(uint access, bool inherit, int pid);
 
     [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "ReadProcessMemory")]
-    private static extern bool RPM(IntPtr hProc, IntPtr addr, byte[] buf, int size, out int read);
+    private static extern bool RPM(IntPtr hProc, IntPtr addr, byte[] buf, UIntPtr size, out UIntPtr read);
 
     [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "WriteProcessMemory")]
-    private static extern bool WPM(IntPtr hProc, IntPtr addr, byte[] buf, int size, out int written);
+    private static extern bool WPM(IntPtr hProc, IntPtr addr, byte[] buf, UIntPtr size, out UIntPtr written);
 
     [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "CloseHandle")]
     private static extern bool CloseHandle2(IntPtr h);
@@ -2771,7 +2819,7 @@ public partial class MainWindow : Window
         IntPtr h = GetAKHandle();
         if (h == IntPtr.Zero) return null;
         byte[] buf = new byte[size];
-        if (RPM(h, (IntPtr)addr, buf, size, out int read) && read > 0)
+        if (RPM(h, (IntPtr)(uint)addr, buf, (UIntPtr)size, out UIntPtr read) && read.ToUInt64() > 0)
         {
             _akFailCount = 0;
             return buf;
@@ -2798,7 +2846,7 @@ public partial class MainWindow : Window
         IntPtr h = GetAKHandle();
         if (h == IntPtr.Zero) return null;
         byte[] buf = new byte[size];
-        return (RPM(h, (IntPtr)addr, buf, size, out int read) && read > 0) ? buf : null;
+        return (RPM(h, (IntPtr)(uint)addr, buf, (UIntPtr)size, out UIntPtr read) && read.ToUInt64() > 0) ? buf : null;
     }
 
     private void AKWrite(int addr, int value)
@@ -2806,7 +2854,7 @@ public partial class MainWindow : Window
         IntPtr h = GetAKHandle();
         if (h == IntPtr.Zero) return;
         byte[] data = BitConverter.GetBytes(value);
-        WPM(h, (IntPtr)addr, data, 4, out _);
+        WPM(h, (IntPtr)(uint)addr, data, (UIntPtr)4, out _);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -2822,7 +2870,7 @@ public partial class MainWindow : Window
     }
 
     [DllImport("kernel32.dll")]
-    private static extern int VirtualQueryEx(IntPtr hProcess, IntPtr addr, out MEMORY_BASIC_INFORMATION mbi, int size);
+    private static extern UIntPtr VirtualQueryEx(IntPtr hProcess, IntPtr addr, out MEMORY_BASIC_INFORMATION mbi, UIntPtr size);
 
     private int FindWorldInfoViaPawnScan()
     {
@@ -3063,8 +3111,8 @@ public partial class MainWindow : Window
         while (address < 0xFFFE0000L)
         {
             MEMORY_BASIC_INFORMATION mbi;
-            int result = VirtualQueryEx(hProc, (IntPtr)unchecked((int)address), out mbi, Marshal.SizeOf<MEMORY_BASIC_INFORMATION>());
-            if (result == 0) break;
+            UIntPtr result = VirtualQueryEx(hProc, new IntPtr(address), out mbi, (UIntPtr)Marshal.SizeOf<MEMORY_BASIC_INFORMATION>());
+            if (result == UIntPtr.Zero) break;
 
             long baseAddr = mbi.BaseAddress.ToInt64() & 0xFFFFFFFFL;
             long regionSize = mbi.RegionSize.ToInt64() & 0xFFFFFFFFL;

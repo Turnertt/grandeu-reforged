@@ -31,7 +31,7 @@ public partial class ItemPickerDialog : Window
     private const int FloorRediscoverEveryTicks = 4;
 
     private readonly MainWindow _main;
-    private readonly int _excludeAddress;
+    private readonly long _excludeAddress;
     private readonly DupeSourceShape? _source;
     private readonly CancellationTokenSource _cancel = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -40,14 +40,14 @@ public partial class ItemPickerDialog : Window
     private List<MultiplayerItem> _floorKnown = new();
     private string _sessionKeys = "";
 
-    internal int? PickedAddress { get; private set; }
+    internal long? PickedAddress { get; private set; }
     internal ItemTemplate? PickedTemplate { get; private set; }
     internal MultiplayerItem? PickedRemote { get; private set; }
 
     internal sealed record SessionRead(List<ItemCardData> Cards, List<HeroCardData> Players, List<MultiplayerItem> Floor, string Note);
 
     // source: what the dupe source is, to rank targets (target picker only).
-    internal ItemPickerDialog(MainWindow main, Mode mode, int excludeAddress, DupeSourceShape? source = null)
+    internal ItemPickerDialog(MainWindow main, Mode mode, long excludeAddress, DupeSourceShape? source = null)
     {
         InitializeComponent();
         _main = main;
@@ -298,9 +298,9 @@ public partial class ItemPickerDialog : Window
     // Worker thread, inside MainWindow's scan gate. Equipped gear of every
     // player in the game plus the floor drops, as one list. A floor failure
     // (not in a level yet) still leaves the player gear usable.
-    internal static SessionRead ReadSession(int world, List<MultiplayerItem>? knownFloor,
+    internal static SessionRead ReadSession(long world, List<MultiplayerItem>? knownFloor,
                                             IProgress<ScanProgress> progress, CancellationToken cancel,
-                                            int excludeAddress = 0)
+                                            long excludeAddress = 0)
     {
         LayoutRegistry.Ensure();
         var players = MultiplayerEquipment.Read(world, cancel);
@@ -316,8 +316,8 @@ public partial class ItemPickerDialog : Window
         catch (Exception ex) { notes.Add("floor items unavailable: " + ex.Message); }
 
         var cards = new List<ItemCardData>(players.Items.Count + floor.Count);
-        var playerSlots = new Dictionary<(int Pri, int Hero), (string PlayerName, string HeroName, List<HeroEquippedSlot> Slots)>();
-        var playerOrder = new List<(int Pri, int Hero)>();
+        var playerSlots = new Dictionary<(long Pri, long Hero), (string PlayerName, string HeroName, List<HeroEquippedSlot> Slots)>();
+        var playerOrder = new List<(long Pri, long Hero)>();
         int unreadable = players.Unavailable;
         foreach (var item in players.Items.Concat(floor))
         {
@@ -374,35 +374,62 @@ public partial class ItemPickerDialog : Window
         return new SessionRead(cards, playerCards, floor, note);
     }
 
-    private static HeroCardData? ReadPlayerHeroCard(int pri, int hero, string playerName, string heroName,
+    private static HeroCardData? ReadPlayerHeroCard(long pri, long hero, string playerName, string heroName,
                                                     List<HeroEquippedSlot> rawSlots)
     {
-        HeroNative native = default;
         HeroUser u = new();
         string className = "Hero";
         HeroPortraitSpec? portrait = null;
-        int heldAddr = 0;
-        int nativeAddr = 0;
+        long heldAddr = 0;
+        long nativeAddr = 0;
+        int level = 0, maxLevel = 0;
         try
         {
-            var f = HeroFields.Of(hero);
-            nativeAddr = hero + f.Native;
-            int size = Marshal.SizeOf(typeof(HeroNative));
-            native = Base.Push<HeroNative>(Base.Instance.ReadMemory(nativeAddr, size));
-            u = Base.HeroToUser(native);
-
-            className = GameChain.ReadFString(hero + f.ClassDisplayName);
-            if (string.IsNullOrWhiteSpace(className))
+            if (Base.Instance.TargetIs64Bit)
             {
-                int tmpl = GameChain.RdPtr(hero + f.Template);
-                if (GameChain.IsGamePtr(tmpl))
-                    className = GameChain.ReadFString(tmpl + f.ClassDisplayName);
-            }
-            if (string.IsNullOrWhiteSpace(className)) className = "Hero";
+                var f = HeroFields.Of64(hero);
+                nativeAddr = hero + f.Native;
+                var n64 = Base.Push<HeroNative64>(Base.Instance.ReadMemory(nativeAddr, Marshal.SizeOf(typeof(HeroNative64))));
+                u = Base.HeroToUser(n64);
+                level = n64.Level;
+                maxLevel = n64.MaxLevel;
 
-            portrait = HeroPortraitSpec.FromLive(hero, native);
-            int heldHe = GameChain.RdPtr(hero + f.Weapon);
-            if (GameChain.IsGamePtr(heldHe)) heldAddr = unchecked(heldHe + 0x38);
+                className = GameChain.ReadFString64(hero + f.ClassDisplayName);
+                if (string.IsNullOrWhiteSpace(className))
+                {
+                    long tmpl = Base.Instance.ReadPtr(hero + f.Template);
+                    if (GameChain.IsGamePtr64(tmpl))
+                        className = GameChain.ReadFString64(tmpl + f.ClassDisplayName);
+                }
+                if (string.IsNullOrWhiteSpace(className)) className = "Hero";
+
+                portrait = HeroPortraitSpec.FromLive64(hero, n64);
+                long heldHe = Base.Instance.ReadPtr(hero + f.Weapon);
+                if (GameChain.IsGamePtr64(heldHe)) heldAddr = heldHe + DDLayout.X64.ItemNativeOffset;
+            }
+            else
+            {
+                int h32 = unchecked((int)hero);
+                var f = HeroFields.Of(h32);
+                nativeAddr = (uint)(h32 + f.Native);
+                var native = Base.Push<HeroNative>(Base.Instance.ReadMemory(nativeAddr, Marshal.SizeOf(typeof(HeroNative))));
+                u = Base.HeroToUser(native);
+                level = native.Level;
+                maxLevel = native.MaxLevel;
+
+                className = GameChain.ReadFString(h32 + f.ClassDisplayName);
+                if (string.IsNullOrWhiteSpace(className))
+                {
+                    int tmpl = GameChain.RdPtr(h32 + f.Template);
+                    if (GameChain.IsGamePtr(tmpl))
+                        className = GameChain.ReadFString(tmpl + f.ClassDisplayName);
+                }
+                if (string.IsNullOrWhiteSpace(className)) className = "Hero";
+
+                portrait = HeroPortraitSpec.FromLive(h32, native);
+                int heldHe = GameChain.RdPtr(h32 + f.Weapon);
+                if (GameChain.IsGamePtr(heldHe)) heldAddr = (uint)unchecked(heldHe + 0x38);
+            }
         }
         catch { }
 
@@ -424,8 +451,8 @@ public partial class ItemPickerDialog : Window
             PlayerName = string.IsNullOrWhiteSpace(playerName) ? null : playerName,
             HeroName = string.IsNullOrWhiteSpace(heroName) ? "(unnamed hero)" : heroName,
             ClassName = className,
-            Level = native.Level,
-            MaxLevel = native.MaxLevel,
+            Level = level,
+            MaxLevel = maxLevel,
             User = u,
             Portrait = portrait,
             Equipped = slots
